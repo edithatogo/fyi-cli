@@ -1,5 +1,13 @@
 Generated handovers can be written here.
 
+## Local handoff — requester workflows, 2026-11-22
+
+- The requester lane completed the local Rust client, CLI session, isolated
+  pinned-application tests and related Conductor evidence on its qualification
+  branch at `5dde40f`. Its private assignment is in the ignored coordination
+  file. Native scope: none; only fictional accounts and intercepted mail were
+  used. The track remains open and archive cutover remains disabled.
+
 ## Local handoff — isolated CLI read and receipt, 2026-11-22
 
 - The source-adapter lane owns the existing isolated qualification worktree,

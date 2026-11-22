@@ -55,6 +55,9 @@ profile with a fixture that merely mirrors its implementation.
 
 ## Phase 3 — Requester account and session
 
+Requester code checkpoint: `5dde40f`; the limitations in the linked evidence
+keep the phase open.
+
 - [~] Task: Prepare a pinned, isolated upstream test environment using the
   project's existing upstream setup where possible; seed only fictional users,
   authority and request content, and intercept outbound mail.
@@ -64,43 +67,47 @@ profile with a fixture that merely mirrors its implementation.
     test database and ActionMailer test delivery, with TCP/UDP denied and no
     real mailboxes. The native-build accommodation and scope are recorded in
     the [evidence](mcp-stock-sdk-upstream-evidence-20261122.md). `9d23760`.
-  - [~] Extend the repository-local runner that verifies those isolation
-    conditions, seeds fictional records, invokes the focused upstream specs
-    and requester bridge, captures mail in memory and resets only its own data.
-    The authority-import scenario, fictional records and mail probe pass;
-    requester users, specs and bridge remain untested. `9d23760`.
-- [ ] Task: Cover signup and confirmation.
-  - [ ] Capture the pinned signup form, CSRF/session and confirmation-token
-    behavior; write failing valid, duplicate, invalid, expired and replay cases.
-  - [ ] Implement the minimum supported requester client flow and assert the
-    fictional account is unusable until the intercepted confirmation succeeds.
-- [ ] Task: Cover sign-in, challenge and sign-out.
-  - [ ] Test valid and invalid passwords, unconfirmed/disabled accounts,
-    expiry, session isolation, CSRF, optional MFA and logout invalidation.
-  - [ ] Implement user-mediated challenges and safe session storage/redaction;
-    stop on unsupported provider challenge rather than bypassing it.
-- [ ] Task: Phase verification and checkpoint using focused offline contracts
+  - [x] Extend the socket-free runner with fictional requester users, an
+    isolated Rack bridge and intercepted mail. The owned disposable database
+    retains its test data; no shared data was reset. See
+    [requester journey evidence](requester-journey-evidence-20261122.md).
+- [~] Task: Cover signup and confirmation.
+  - [~] Capture the pinned signup and confirmation forms and session behavior;
+    valid, invalid and replay cases ran. The source accepted a replay in a
+    fresh session; expiration remains unqualified.
+  - [x] Implement the requester client flow and verify the fictional account
+    cannot log in until the intercepted confirmation succeeds.
+- [~] Task: Cover sign-in, challenge and sign-out.
+  - [~] Test valid and invalid passwords, unconfirmed accounts, a source-
+    invalidated session, CSRF, wrong-owner access and logout. Disabled accounts,
+    expiry and optional MFA remain open.
+  - [~] Retain session data in memory and fail closed on unsupported forms or
+    challenges; user-mediated challenge completion remains open.
+- [~] Task: Phase verification and checkpoint using focused offline contracts
   plus `bundle exec rspec spec/controllers/user_controller_spec.rb
   spec/controllers/users/confirmations_controller_spec.rb
   spec/controllers/users/sessions_controller_spec.rb` in the isolated upstream
-  environment; record what actually ran.
+  environment; record what actually ran. The session and confirmation specs
+  produced 57 examples, zero failures and three pending; the user-controller
+  baseline and phase checkpoint remain open.
 
 ## Phase 4 — Request and follow-up journey
 
-- [ ] Task: Cover an authenticated new request.
-  - [ ] Test authority selection, form/CSRF, review, explicit send authorization,
-    validation failure and duplicate/retry prevention with fictional data.
-  - [ ] Assert exactly one intercepted outgoing message and the created request
-    and event state; an accepted HTTP response alone is insufficient.
-- [ ] Task: Cover response, follow-up and classification.
-  - [ ] Inject a synthetic authority reply, including an attachment, via the
-    isolated mail path; assert request association and readable response bytes.
-  - [ ] Test and implement preview and explicitly authorized follow-up; assert
-    one intercepted message, correct thread, state and retained attachment.
-  - [ ] Cover rejected sessions, changed CSRF, denied/unsupported actions,
-    private errors, failed delivery and retry/recovery without duplicate sends.
-- [ ] Task: Execute the complete fictional journey from registration through
-  logout and subsequent access denial, with independent state and mail oracles.
+- [~] Task: Cover an authenticated new request.
+  - [~] Test authority selection, form/CSRF, exact preview, explicit send
+    authorization and source duplicate rejection. Durable retries remain open.
+  - [x] Assert the created primary request, one intercepted request email and
+    source delivery status; a redirect alone is insufficient.
+- [~] Task: Cover response, follow-up and classification.
+  - [x] Inject a fictional authority reply and attachment via the isolated mail
+    path; assert request association, downloaded bytes and matching digest.
+  - [x] Preview and explicitly send one follow-up; assert its thread, source
+    status, intercepted mail and local duplicate rejection.
+  - [~] Cover rejected sessions, changed CSRF, wrong-owner access and injected
+    delivery failure. Classification and durable retry/recovery remain open.
+- [x] Task: Execute the fictional journey from registration through logout and
+  subsequent access denial, with independent state and mail oracles, via core
+  and the CLI dispatcher. [Evidence](requester-journey-evidence-20261122.md).
 - [ ] Task: Run the pinned upstream request/follow-up baselines with
   `bundle exec rspec spec/controllers/request_controller_spec.rb
   spec/controllers/followups_controller_spec.rb
