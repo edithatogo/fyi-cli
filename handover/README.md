@@ -1,5 +1,18 @@
 Generated handovers can be written here.
 
+## Local handoff — isolated CLI read and receipt, 2026-11-22
+
+- The source-adapter lane owns the existing isolated qualification worktree,
+  test-only CLI source transport, fictional pinned-app read, receipt verification
+  and related Conductor evidence. Its private assignment is retained in the
+  ignored coordination file. Native scope: none; archive cutover stays disabled.
+- Checkpoint `910e9c3` verifies one fictional authority read against the pinned
+  Rack application, including the saved raw/result/receipt digests and tamper
+  rejection. MCP continues to return provenance, not an acquisition receipt.
+- Next: requester account/session and authenticated submission coverage, then
+  the existing source and archive cutover gates. The test-only pipe transport
+  does not qualify deployed HTTP/TLS behavior.
+
 ## Local handoff — stock MCP upstream qualification, 2026-11-22
 
 - The stock qualification lane owns the isolated

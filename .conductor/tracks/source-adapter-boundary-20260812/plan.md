@@ -28,8 +28,9 @@ archive cutover gates below.
   without network access. Checkpoint: `841ec7a`. The stock SDK path, pinned
   upstream application and deployment acceptance remain open in the linked
   coverage track; this does not enable archive cutover.
-- [ ] Verify a successful CLI-to-isolated-source exchange; qualify the remaining
-  profile operations and isolated account journeys.
+- [x] Verify a successful CLI authority read and raw/result/receipt digests
+  against the isolated pinned source over pipes. `910e9c3`; [evidence](../alaveteli-mcp-coverage-20261122/cli-authority-read-evidence-20261122.md).
+- [ ] Qualify the remaining profile operations and isolated account journeys.
 - [ ] Complete hosted-source, downstream parity and cutover gates separately.
 
 ## Acquisition evidence integrity — 2026-11-17 (#310)

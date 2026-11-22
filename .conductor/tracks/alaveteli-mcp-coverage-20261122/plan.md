@@ -33,7 +33,7 @@ profile with a fixture that merely mirrors its implementation.
 
 ## Phase 2 — Authority read, consumer and receipt
 
-- [~] Task: Integrate the existing pinned authority-read behavior into the
+- [x] Task: Integrate the existing pinned authority-read behavior into the
   existing `fetch-request-page` consumer and request-evidence path.
   - [x] Write socket-free failing cases for the shared read profile, explicit
     credential selection, raw/result/receipt digest linkage and key redaction.
@@ -46,10 +46,12 @@ profile with a fixture that merely mirrors its implementation.
     The existing path/transport cases and new authority cases passed offline.
   - [x] Update the inventory and operator guide with the command, sensitive
     evidence boundary, tested scope and selected source profile. `c32e6cf`.
-  - [ ] Run a successful actual CLI-to-isolated-upstream exchange and verify
-    the saved receipt and both output digests; current CLI testing is preflight.
-- [ ] Task: Phase verification and checkpoint; run the focused Rust tests,
-  formatting, Clippy and the Conductor/CLI-surface contract checks.
+  - [x] Run the actual CLI command dispatcher against the isolated pinned
+    upstream over pipes, and verify the saved response, result and receipt with
+    the ordinary CLI and independent digests. `910e9c3`; see [evidence](cli-authority-read-evidence-20261122.md).
+- [~] Task: Phase verification and checkpoint; focused Rust, CLI, formatting,
+  Clippy and Conductor checks passed at `910e9c3`. Whole-phase coverage and
+  formal manual acceptance remain open.
 
 ## Phase 3 — Requester account and session
 
