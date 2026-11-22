@@ -1,10 +1,53 @@
 # Actual MCP-to-source offline contracts
 
-The source in this harness is a synthetic server, not the Alaveteli upstream
-application. Its existing write paths and response shapes differ from the
-version-pinned upstream controller. See the
-[coverage contract](api-contract-inventory.md) before inferring provider
-compatibility from a passing fixture. Existing fixture evidence is retained.
+The earlier provider harness uses a synthetic server whose write paths and
+response shapes differ from stock Alaveteli. The stock profile has a separate
+SDK fixture and an isolated, pinned upstream application test described below.
+See the [coverage contract](api-contract-inventory.md) for their scope.
+
+## Stock SDK and pinned application — 2026-11-22
+
+`tests/test_mcp_stock_sdk.py` drives the real MCP handlers through the official
+Python SDK and the five stock fixture cases. The separately invoked
+`tests/test_mcp_stock_upstream.py` uses the same handlers and stock source
+client, but replaces the fixture responses with the pinned Alaveteli Rails
+application's actual Rack entrypoint over process pipes. It checks a fictional
+authority import, read, response, follow-up, multipart attachment, stale state
+rejection, successful state update and confirmation replay denial. The Rails
+database is independently checked for the request, events, response bodies and
+attachment digest. The API import produces no outgoing mail; a separate
+fictional ActionMailer probe verifies that delivery is intercepted in memory.
+
+The test creates a macOS sandbox that denies TCP and UDP, including loopback,
+while permitting only the explicitly named private PostgreSQL and Redis Unix
+sockets. It checks the upstream and commonlib revisions and unchanged tracked
+source, socket restrictions, PostgreSQL `listen_addresses`, Redis port and
+Rails test mail delivery. It has no hosted services or live accounts. The
+transport replaces HTTP with IPC, so the test is not evidence for DNS, TLS,
+real network deployment, authentication sessions or requester-side forms.
+The source state check is a preflight, not an atomic compare-and-set.
+
+The opt-in test requires a separately provisioned disposable test database and
+the pinned source and Ruby bundle. Set `FYI_MCP_STOCK_UPSTREAM_ROOT`,
+`FYI_MCP_STOCK_BUNDLE`, `BUNDLE_PATH`, `FYI_MCP_STOCK_SDK_BINARY`,
+`FYI_MCP_STOCK_PG_SOCKET`, `FYI_MCP_STOCK_PG_PORT`,
+`FYI_MCP_STOCK_DATABASE`, `FYI_MCP_STOCK_REDIS_SOCKET`,
+`FYI_MCP_STOCK_PSQL` and `FYI_MCP_STOCK_REDIS_CLI`; set `RAILS_ENV=test`,
+`ALAVETELI_DOMAIN=source.invalid`, `BUNDLE_FROZEN=true`,
+`BUNDLE_WITHOUT=development` and `REDIS_URL` to that private Unix socket.
+The database configuration must point to the specified Unix socket and the
+disposable database. Without the upstream configuration the integration case
+is skipped; explicit setup errors fail. Run with the repo-local Python 3.15
+environment containing the project's locked MCP SDK:
+
+```sh
+cargo build --locked --offline -p fyi-mcp --example stock-sdk-fixture --features sdk-regression-fixture
+.venv/bin/python -m pytest -q tests/test_mcp_stock_sdk.py
+.venv/bin/python -m pytest -q tests/test_mcp_stock_upstream.py
+```
+
+The exact executed environment, native-build accommodation and results are in
+the [Conductor evidence](../.conductor/tracks/alaveteli-mcp-coverage-20261122/mcp-stock-sdk-upstream-evidence-20261122.md).
 
 ## Stock authority handler fixture — 2026-11-22
 
@@ -18,9 +61,9 @@ rejection and cached replay; the fixture checks routes, keys, forms, attachment
 bytes and result shapes. Additional tests cover a missing key, stale state,
 source errors, redirect responses, and ETag forwarding.
 
-This run is a handler-level contract against synthetic responses. It does not
-run the pinned upstream application or the official SDK against the new profile,
-and does not establish requester-account behavior or deployed compatibility.
+That earlier run was a handler-level contract against synthetic responses. It
+did not run the pinned upstream application or the official SDK against the new
+profile, and did not establish requester-account behavior or deployed compatibility.
 Stock state preflight is not atomic. The [operator guide](remote-mcp-security.md)
 describes explicit selection, credentials and retained safeguards.
 

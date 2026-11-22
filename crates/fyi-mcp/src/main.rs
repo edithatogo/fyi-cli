@@ -36,6 +36,9 @@ mod observability_tests;
 pub mod policy;
 #[cfg(test)]
 mod schema_contract_tests;
+#[cfg(feature = "sdk-regression-fixture")]
+#[allow(dead_code)] // Executed only by the separately built fixture example.
+pub(crate) mod stock_sdk_fixture;
 mod telemetry;
 use policy::RemoteMcpPolicy;
 use telemetry::{DispatchOutcome, RemoteOperation};

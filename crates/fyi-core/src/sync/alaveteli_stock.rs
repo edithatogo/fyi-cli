@@ -17,6 +17,31 @@ fn malformed() -> anyhow::Error {
     SourceReadError::new(SourceFailureKind::MalformedPayload).into()
 }
 
+// `calculate_status` exposes more values than the four states accepted by the
+// authority update endpoint. These are comparison inputs, never write targets.
+fn validate_stock_current_state(state: &str) -> Result<()> {
+    match state {
+        "waiting_classification"
+        | "waiting_response"
+        | "waiting_response_overdue"
+        | "waiting_response_very_overdue"
+        | "not_held"
+        | "rejected"
+        | "partially_successful"
+        | "successful"
+        | "waiting_clarification"
+        | "gone_postal"
+        | "internal_review"
+        | "error_message"
+        | "requires_admin"
+        | "attention_requested"
+        | "user_withdrawn"
+        | "vexatious"
+        | "not_foi" => Ok(()),
+        _ => Err(invalid()),
+    }
+}
+
 impl SyncClient {
     fn stock_url(&self, path: &str, key: &str) -> Result<Url> {
         validate_authority_key(key)?;
@@ -178,7 +203,7 @@ impl SyncClient {
         expected: &str,
         payload: &UpdateRequestStatePayload,
     ) -> Result<UpdateRequestStateResponse> {
-        validate_request_state(expected).map_err(|_| invalid())?;
+        validate_stock_current_state(expected)?;
         validate_request_state(&payload.state).map_err(|_| invalid())?;
         let get_url = upstream_authority_request_url(&self.base_url, request_id, key)?;
         let response = self
@@ -218,6 +243,22 @@ impl SyncClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stock_comparison_accepts_calculated_states_without_expanding_write_targets() {
+        for current in [
+            "waiting_classification",
+            "waiting_response_overdue",
+            "waiting_response_very_overdue",
+            "not_held",
+            "waiting_clarification",
+            "internal_review",
+        ] {
+            assert!(validate_stock_current_state(current).is_ok());
+            assert!(validate_request_state(current).is_err());
+        }
+        assert!(validate_stock_current_state("unknown_state").is_err());
+    }
 
     #[tokio::test]
     async fn stock_writes_reject_opaque_clients_without_a_no_redirect_transport() {
