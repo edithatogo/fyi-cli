@@ -49,6 +49,35 @@ cargo build --locked --offline -p fyi-mcp --example stock-sdk-fixture --features
 The exact executed environment, native-build accommodation and results are in
 the [Conductor evidence](../.conductor/tracks/alaveteli-mcp-coverage-20261122/mcp-stock-sdk-upstream-evidence-20261122.md).
 
+## CLI authority read and receipt — 2026-11-22
+
+`tests/test_cli_stock_upstream_receipt.py` reuses the isolated application and
+reads an existing fictional request through the actual `fetch-request-page`
+command dispatcher. A separately built example injects only a pipe transport;
+the normal CLI entrypoint never selects it. The test requires the fictional
+source and fixture key, forwards the application's response bytes and relevant
+headers, and compares the saved raw file byte for byte with that response.
+The ordinary CLI `verify-acquisition-receipt` command verifies the saved raw,
+canonical result and receipt. Independent digest checks and tampering of each
+of the three files provide additional checks. The test also rejects a
+non-fixture key before producing output or evidence.
+
+Use the same isolated setup variables as the stock SDK test above. Set
+`FYI_CLI_STOCK_REQUEST_ID` to an existing fictional request belonging to the
+fixture authority. Optionally set `FYI_CLI_STOCK_EVIDENCE_ROOT` to a new path
+under a private existing directory to retain the output; the runner creates it
+with mode `0700` and does not overwrite an existing directory. Without that
+variable, pytest uses its temporary directory. The runner builds both the
+example and ordinary verifier offline under a network-denying sandbox:
+
+```sh
+.venv/bin/python -m pytest -q tests/test_cli_stock_upstream_receipt.py
+```
+
+This proves a CLI acquisition receipt for one isolated authority read. The
+MCP read continues to return provenance, not an acquisition receipt. IPC does
+not establish deployed HTTP or TLS behavior.
+
 ## Stock authority handler fixture — 2026-11-22
 
 The separate `upstream-stock-v1.json` fixture follows the pinned controller at

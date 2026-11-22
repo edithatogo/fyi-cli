@@ -242,13 +242,14 @@ def build_contract_inventory(repo_root: Path) -> dict[str, Any]:
             "tests": [
                 "crates/fyi-core/src/sync.rs::tests",
                 "crates/fyi-core/src/sync/read_contract/tests.rs",
+                "tests/test_cli_stock_upstream_receipt.py",
             ],
             "coverage": (
                 "Mocked successful pull, feed pull, malformed JSON, missing "
                 "required fields, HTTP 401/403/404/429/5xx failures, health, "
                 "push retry, scheduler, and conflict merge behavior. The "
                 "pinned authority read and selected imports have socket-free "
-                "injected-transport tests."
+                "tests, including one CLI-to-pinned-Rack receipt scenario."
             ),
             "risk": "high",
         },
@@ -267,10 +268,12 @@ def build_contract_inventory(repo_root: Path) -> dict[str, Any]:
                 "crates/fyi-cli/src/main.rs::tests",
                 "crates/fyi-cli/tests/cli_tests.rs",
                 "crates/fyi-cli/tests/e2e_tests.rs",
+                "tests/test_cli_stock_upstream_receipt.py",
             ],
             "coverage": (
-                "Parser and local CLI tests; register-request is local only; "
-                "push receipt transport evidence is unavailable."
+                "Parser and local CLI tests; one authority read and receipt "
+                "passed against pinned Rack over pipes. Register-request is "
+                "local only; push receipt transport evidence is unavailable."
             ),
             "risk": _risk(
                 repo_root,
@@ -483,10 +486,11 @@ def render_markdown(inventory: dict[str, Any]) -> str:
         "fixtures exist. | Qualify each selected deployment, response shape, credentials and "
         "completeness. |",
         "| Authority API request read | The explicit Rust library and CLI authority profile "
-        "use `k` and `request_text`; socket-free tests verify its raw/result receipt. "
+        "use `k` and `request_text`; the CLI saved and verified raw/result/receipt "
+        "digests against the pinned application over pipes. "
         "The opt-in MCP handler consumes the same stock read profile. | "
-        "A successful CLI-to-source run and "
-        "deployed instance or requester session are not qualified. |",
+        "Deployed HTTP/TLS behavior and requester sessions are not qualified; "
+        "MCP returns provenance, not an acquisition receipt. |",
         "| Register and confirm an account | Upstream web routes and controller tests are "
         "documented. | No FYI CLI/MCP remote-account signup and confirmation journey is "
         "verified. |",
@@ -574,9 +578,9 @@ def render_markdown(inventory: dict[str, Any]) -> str:
             "",
             "## Next actions",
             "",
-            "1. Exercise the explicit CLI authority read end to end against an "
-            "isolated source; reconcile the selected MCP stock profile and "
-            "remaining operations against the target deployment.",
+            "1. Extend the verified CLI authority-read receipt path to the "
+            "remaining selected sources and reconcile the MCP stock profile "
+            "against each target deployment.",
             "2. Reuse socket-free tests for selected reads, authority writes "
             "and account/session failures; cover the requester web journey "
             "separately from the experimental authority API.",

@@ -2323,10 +2323,12 @@ dependencies = [
 name = "fyi-cli"
 version = "0.1.2"
 dependencies = [
+ "anyhow",
  "clap",
  "crossterm",
  "dhat",
  "fyi-core",
+ "http",
  "ratatui",
  "reqwest",
  "serde",

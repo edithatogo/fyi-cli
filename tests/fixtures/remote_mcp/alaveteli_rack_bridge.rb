@@ -85,6 +85,11 @@ STDIN.each_line do |line|
   rescue JSON::ParserError
     warn "fixture response status=#{status} non-JSON body"
   end
-  protocol.puts(JSON.generate(status: status, body: bytes.bytes, etag: headers['etag']))
+  evidence_headers = headers.each_with_object({}) do |(name, value), selected|
+    key = name.downcase
+    selected[key] = value if %w[content-type content-length content-encoding etag].include?(key)
+  end
+  protocol.puts(JSON.generate(status: status, body: bytes.bytes, etag: headers['etag'],
+                              headers: evidence_headers))
   protocol.flush
 end

@@ -637,6 +637,20 @@ pub enum MfaCommand {
 }
 
 fn main() {
+    run_cli(|client| client);
+}
+
+#[cfg(feature = "sdk-regression-fixture")]
+#[allow(dead_code)] // Called only by the separate stock CLI test example.
+pub(crate) fn run_stock_fixture(
+    configure: fn(fyi_core::sync::RequestEvidenceClient) -> fyi_core::sync::RequestEvidenceClient,
+) {
+    run_cli(configure);
+}
+
+fn run_cli(
+    configure: fn(fyi_core::sync::RequestEvidenceClient) -> fyi_core::sync::RequestEvidenceClient,
+) {
     let args = Cli::parse();
     // TUI diagnostics and profiling must never emit captured view contents/files.
     if matches!(args.command, Commands::Tui) {
@@ -873,7 +887,7 @@ fn main() {
             }
             let result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 let runtime = Runtime::new()?;
-                let mut client = fyi_core::sync::RequestEvidenceClient::new(base_url)?;
+                let mut client = configure(fyi_core::sync::RequestEvidenceClient::new(base_url)?);
                 if let Some(db_path) = shared_rate_limit_db {
                     create_database_file(db_path)?;
                     let pool = if receipt.is_some() {

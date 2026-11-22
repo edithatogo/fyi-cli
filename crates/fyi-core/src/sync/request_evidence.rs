@@ -59,6 +59,18 @@ impl RequestEvidenceClient {
         })
     }
 
+    /// Install the explicitly built test fixture transport for a CLI harness.
+    #[cfg(feature = "sdk-regression-fixture")]
+    #[doc(hidden)]
+    pub fn with_sdk_fixture_transport<F, Fut>(mut self, transport: F) -> Self
+    where
+        F: Fn(reqwest::Request) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<(reqwest::Response, Url)>> + Send + 'static,
+    {
+        self.client = self.client.with_sdk_fixture_transport(transport);
+        self
+    }
+
     /// Reuse the caller's source policy and limiter with a fresh evidence transport.
     ///
     /// Only a built-in client's paired transport has known identity/proxy/TLS

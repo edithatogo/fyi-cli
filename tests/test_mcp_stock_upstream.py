@@ -22,14 +22,9 @@ COMMONLIB_REV = "20aef7e0d18bec2b16709b5040f561d7acbc74b6"
 ATTACHMENT = b"Fictional attachment contents\n"
 
 
-@pytest.mark.skipif(
-    not os.environ.get("FYI_MCP_STOCK_UPSTREAM_ROOT"),
-    reason="requires a separately provisioned pinned Alaveteli test database and runtime",
-)
-def test_stock_application_through_official_sdk(tmp_path: Path) -> None:
-    """The sandbox is established by this test, before the app or SDK starts."""
+def isolated_upstream(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    """Check the pinned private setup and build the restricted child environment."""
     assert sys.platform == "darwin", "this runner requires macOS sandbox-exec"
-    stock_sdk_binary = Path(os.environ["FYI_MCP_STOCK_SDK_BINARY"]).resolve(strict=True)
     app = Path(os.environ["FYI_MCP_STOCK_UPSTREAM_ROOT"]).resolve(strict=True)
     for repository, expected in [(app, UPSTREAM_REV), (app / "commonlib", COMMONLIB_REV)]:
         revision = subprocess.run(
@@ -98,6 +93,17 @@ def test_stock_application_through_official_sdk(tmp_path: Path) -> None:
         "GIT_CONFIG_NOSYSTEM",
     ]
     env = {name: os.environ[name] for name in names if name in os.environ}
+    return profile, env
+
+
+@pytest.mark.skipif(
+    not os.environ.get("FYI_MCP_STOCK_UPSTREAM_ROOT"),
+    reason="requires a separately provisioned pinned Alaveteli test database and runtime",
+)
+def test_stock_application_through_official_sdk(tmp_path: Path) -> None:
+    """The sandbox is established by this test, before the app or SDK starts."""
+    stock_sdk_binary = Path(os.environ["FYI_MCP_STOCK_SDK_BINARY"]).resolve(strict=True)
+    profile, env = isolated_upstream(tmp_path)
     env.update(
         FYI_MCP_STOCK_SDK_BINARY=str(stock_sdk_binary),
         FYI_MCP_STOCK_TEST_ROOT=str(tmp_path),
@@ -307,12 +313,18 @@ async def exercise_upstream() -> None:
     assert report["title"] == "Fictional records"
     assert report["status"] == "successful"
     assert report["requests"].count({"method": "POST", "path": "/api/v2/request.json"}) == 1
-    assert report["requests"].count(
-        {"method": "POST", "path": f"/api/v2/request/{request_id}/update.json"},
-    ) == 1
-    assert report["requests"].count(
-        {"method": "GET", "path": f"/api/v2/request/{request_id}.json"},
-    ) == 4
+    assert (
+        report["requests"].count(
+            {"method": "POST", "path": f"/api/v2/request/{request_id}/update.json"},
+        )
+        == 1
+    )
+    assert (
+        report["requests"].count(
+            {"method": "GET", "path": f"/api/v2/request/{request_id}.json"},
+        )
+        == 4
+    )
     assert report["outgoing_bodies"] == [
         "Please provide the fictional records for 2025.",
         "Fictional follow-up.",

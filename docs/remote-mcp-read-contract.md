@@ -107,7 +107,10 @@ A 304 without a matching cached representation/validator fails closed.
 The stock authority request read does not use validator caching: it makes a
 fresh no-redirect request and reports a cache miss. MCP provenance is not an
 acquisition receipt; receipt publication remains with the documented CLI
-evidence path.
+evidence path. One fictional CLI authority read has been exercised against
+the pinned Alaveteli Rack application over isolated pipes, with its raw bytes,
+canonical result and acquisition receipt independently verified; this does not
+add receipt publication to the MCP response.
 
 Feed discovery has no downloaded representation: its timestamp is the time the
 local route plan was generated, `cache_status` is `not_applicable`, status is
