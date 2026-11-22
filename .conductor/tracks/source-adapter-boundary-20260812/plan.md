@@ -181,6 +181,11 @@ Both runs used the same fixture with network access denied.
   that the old reader accepts a new evidence-bearing revision while the prior
   revision remains unchanged. This is package compatibility, not a source
   cutover or NZ shadow rollback rehearsal. [Evidence](archive-acceptance-20261123.md)
+- [x] Add a bounded public request-page and attachment read that emits a raw
+  response, result, receipt and linked WACZ; verify same-origin restrictions,
+  denied redirects and binary fidelity offline. Composite capture stays open.
+  Local source checkpoint `ff7a93b`; archive test checkpoint `a0d4fc0`.
+  [Fictional attachment handoff](archive-acceptance-20261123.md#individual-page-and-attachment-follow-up)
 - [ ] Complete #310 receipt coverage for all active source commands, including
   feed and push paths and retained legacy entrypoints. Verify production
   response, redirect and attachment evidence through WARC/WACZ capture and

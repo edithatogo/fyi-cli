@@ -131,8 +131,9 @@ keep the phase open.
 
 - [~] Task: Complete source-adapter #310 receipt coverage, #311 CDX discovery,
   #312 replay and WARC/WACZ evidence including response and attachment bytes.
-  A fictional authority response and single API pull now have receipt-to-WACZ
-  coverage; full capture, attachment, feed and push coverage remain open.
+  A fictional authority response, single API pull and separately selected
+  public attachment now have receipt-to-WACZ coverage. Composite capture,
+  requester-session attachment integration, feed and push remain open.
   [Source and archive evidence](../source-adapter-boundary-20260812/archive-acceptance-20261123.md)
 - [ ] Task: Pin a qualified release in `fyi-archive`, replace remaining direct
   source transports, and run the existing static and behavioral boundary checks.

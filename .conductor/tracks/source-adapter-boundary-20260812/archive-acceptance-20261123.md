@@ -47,6 +47,42 @@ Their contents are fictional; the package's repository identity is a synthetic
 placeholder, not a claim of publication. The private PostgreSQL and Redis test
 processes were stopped after the test.
 
+## Individual page and attachment follow-up
+
+Local source checkpoint `ff7a93b81ac05c54e9337e7c8cec1b32c3109dc7` adds
+`fetch-source-resource` for a single unauthenticated request page or attachment.
+It rejects cross-origin paths, traversal, unsafe encodings and redirects;
+complete non-200 responses are retained as failures. The existing request and
+sync evidence paths also now reject HTTP 206 rather than reporting a partial
+response as a complete successful acquisition. New regressions failed before
+that correction and passed afterwards.
+
+The actual CLI dispatcher ran with a socket-free fictional transport and a
+32-byte binary attachment. Its receipt, raw body, result, WACZ and link were
+retained in an `fyi-archive` package at local checkpoint
+`a0d4fc00c78a44cdec94131e6bd0a29dc062de14`. Package verification, the Rust
+receipt verifier and independent WARC readback all passed. A same-length
+tamper to a copied package was rejected while the original package remained
+verified. This fixture is not an upstream application capture or a composite
+request capture.
+
+| Attachment evidence | SHA-256 or ID |
+| --- | --- |
+| Raw attachment | `c3d8add07205152985f269c131918ded5bdfa852c09ff3436aa5d3141314bd94` |
+| Receipt identity | `1bbb18e60289e8311d3ea01e0d98866a7c5ee69cd6ed33e3c89df9cdd07151ae` |
+| WACZ | `6e96aca8e8dc706c3023ee986a3d8f97bb3a9c6e576ccfc019c6a9f338aef0d7` |
+| Archive package ID | `84b624fc39e68b9de7214aa1f72ef2537155c3520cd1daa626f332438c6a0b67` |
+| Package manifest | `668d70ef1c014c3ac7e7d62911bfddce1ed5ada1d2eaf15c6fce9860e53b129a` |
+| Rust verifier executable | `de1fd7ea7361a55aef3854bf59cbf04a1865494ae9f411b5cfaa4cc86588dd40` |
+
+The positive package and its deliberately tampered copy are retained separately
+under ignored local `outputs/alaveteli-attachment-package-ff7a93b`. The pinned
+Alaveteli authority-read fixture also passed again at source checkpoint
+`ff7a93b`, and its packaged receipt and WARC entity were independently
+verified. Its 373-byte raw digest is unchanged from the earlier run. The
+individual-resource tests, CLI preflight tests, focused strict Clippy,
+Rustfmt, Conductor and CLI name-parity checks passed offline.
+
 ## Package compatibility and focused verification
 
 With the same fictional cases, events, attachment metadata and inputs, the
@@ -77,8 +113,9 @@ consumer adoption. No runtime migration is claimed complete.
 
 ## Remaining cutover gates
 
-- Complete receipts for feed, push, MCP and other retained source paths; cover
-  real capture JSON, rendered HTML, redirect chains and attachment bytes. The
+- Complete receipts for feed, push, MCP and other retained source paths; wire
+  real composite capture JSON, rendered HTML, redirect chains and attachment
+  bytes through its receipt and downstream consumer. The
   existing `fyi-archive` seed still invokes the legacy Python `capture` path.
 - Qualify and pin a deployable Rust client release, replace remaining direct
   source transports and enforce the downstream boundary. The current local

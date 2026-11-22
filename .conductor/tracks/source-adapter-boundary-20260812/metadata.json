@@ -58,5 +58,12 @@
     "fyi_archive_commit": "3aa848ba2872064f604122e59e3de8beda047057",
     "package_id": "dcc8e6645c20eebf868c7fd4088dd2ed2840bedb09f006780a6f67e894186fc3",
     "evidence": "archive-acceptance-20261123.md"
+  },
+  "offline_attachment_handoff_20261123": {
+    "scope": "one_fictional_public_attachment",
+    "fyi_cli_commit": "ff7a93b81ac05c54e9337e7c8cec1b32c3109dc7",
+    "fyi_archive_commit": "a0d4fc00c78a44cdec94131e6bd0a29dc062de14",
+    "package_id": "84b624fc39e68b9de7214aa1f72ef2537155c3520cd1daa626f332438c6a0b67",
+    "evidence": "archive-acceptance-20261123.md"
   }
 }
