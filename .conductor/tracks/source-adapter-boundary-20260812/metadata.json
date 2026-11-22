@@ -65,5 +65,19 @@
     "fyi_archive_commit": "a0d4fc00c78a44cdec94131e6bd0a29dc062de14",
     "package_id": "84b624fc39e68b9de7214aa1f72ef2537155c3520cd1daa626f332438c6a0b67",
     "evidence": "archive-acceptance-20261123.md"
+  },
+  "local_source_import_ratchet_20261123": {
+    "fyi_archive_commit": "1d9ff627c19603915605c6d07f8fbb07d9f0b42a",
+    "scope": "known_direct_http_importers",
+    "evidence": "archive-acceptance-20261123.md"
+  },
+  "offline_source_resource_parity_20261123": {
+    "scope": "one_fictional_json_page_attachment_and_legacy_offline_fallback",
+    "fyi_cli_commit": "8b7b659d435b22e62ed706eeaddc4cda50deb71b",
+    "fyi_archive_commit": "1bf620393f296be022631627eb276623b23cc3d3",
+    "legacy_client_commit": "bc789a845e8b4e8b53d007c658be8070cb17e70e",
+    "fixture_sha256": "22e9d752cf36ebf9bba50c036908a2f15ca0a44e44f1ad1a6a64d649d81949e1",
+    "package_id": "3a683cdbbe64483827a1408962f212d098e4f1aefca21748aa98da9abd07e464",
+    "evidence": "archive-acceptance-20261123.md"
   }
 }

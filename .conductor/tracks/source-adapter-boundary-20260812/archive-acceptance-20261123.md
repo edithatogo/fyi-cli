@@ -83,6 +83,54 @@ verified. Its 373-byte raw digest is unchanged from the earlier run. The
 individual-resource tests, CLI preflight tests, focused strict Clippy,
 Rustfmt, Conductor and CLI name-parity checks passed offline.
 
+Archive checkpoint `1d9ff627c19603915605c6d07f8fbb07d9f0b42a` adds a static
+ratchet for known direct HTTP importers. It lists legacy source transports
+separately from existing archive, catalogue and publication clients, and
+detects ordinary and literal dynamic imports of the covered libraries. Four
+focused boundary tests passed with network access denied. The ratchet does not
+detect every possible transport or new calls inside an already listed file;
+it is not proof that legacy source access has been removed.
+
+## Fictional legacy and Rust source-resource comparison
+
+Local source checkpoint `8b7b659d435b22e62ed706eeaddc4cda50deb71b` adds
+bounded public request-JSON capture. With network access denied, a shared
+fictional fixture ran through the archive's exact installed legacy client at
+`bc789a845e8b4e8b53d007c658be8070cb17e70e` and through the Rust CLI dispatcher.
+The two observed identical request URLs, HTTP statuses, entity lengths and
+SHA-256 digests for one JSON response, one request page and one attachment.
+Each Rust receipt, saved response and result verified against its own WACZ;
+the WARC entity bytes were independently read back. Running the legacy client
+again after the Rust reads gave the same observations and left its initial
+files byte-identical. Its pinned distribution has no acquisition-receipt
+module.
+
+Archive test checkpoint `1bf620393f296be022631627eb276623b23cc3d3` retained
+all 15 Rust artifacts in one checksummed package using named evidence-file
+inputs. Every packaged set passed the Rust verifier and independent WARC
+readback; replacing a receipt with a different resource's receipt was rejected.
+Fifteen focused archive tests passed with network denied. The package contains
+empty case, event and attachment inventories: it does not prove dataset or
+consumer parity. The two clients use different WACZ layouts, and the Rust path
+does not yet discover or assemble a composite capture. Repeating the old client
+is an offline fallback exercise, not an actual source-switch rollback.
+
+| Evidence | SHA-256 or ID |
+| --- | --- |
+| Shared fixture | `22e9d752cf36ebf9bba50c036908a2f15ca0a44e44f1ad1a6a64d649d81949e1` |
+| Comparison summary | `936a8c9307597fcd6abdab3311cf8f5c9cd6bc5c9c0bbd5d5545c4e4efafe858` |
+| Rust fixture executable | `d7a88bb3562a95602de6c97197059732620f0e38f604c75350162a2844334c46` |
+| Rust verifier executable | `cbca99aa9b5c84ed0d32065d61fad8fbce7f52d4098fda7342dd6ec2e557daa7` |
+| Archive package ID | `3a683cdbbe64483827a1408962f212d098e4f1aefca21748aa98da9abd07e464` |
+| Package manifest | `9e6ed5c15a981185c142b922d1ade6703983e654865bc33f9ed32851dfa8b496` |
+
+The comparison and package artifacts are retained in the owned ignored
+`outputs/alaveteli-capture-source-parity-8b7b659` and
+`outputs/alaveteli-multi-evidence-package-8b7b659` directories. The source
+test, five focused Rust resource tests, nine CLI preflight tests, strict
+focused Clippy and formatting checks passed locally. No hosted checks or live
+requests were made.
+
 ## Package compatibility and focused verification
 
 With the same fictional cases, events, attachment metadata and inputs, the

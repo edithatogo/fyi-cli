@@ -186,6 +186,12 @@ Both runs used the same fixture with network access denied.
   denied redirects and binary fidelity offline. Composite capture stays open.
   Local source checkpoint `ff7a93b`; archive test checkpoint `a0d4fc0`.
   [Fictional attachment handoff](archive-acceptance-20261123.md#individual-page-and-attachment-follow-up)
+- [x] Compare one fictional legacy capture with the Rust JSON, page and
+  attachment observations byte for byte; package and independently verify all
+  three evidence sets, then repeat the legacy capture without changing its
+  original files. Source checkpoint `8b7b659`; archive test checkpoint
+  `1bf6203`. This is a bounded source-resource comparison and offline fallback,
+  not full downstream parity or source-switch rollback.
 - [ ] Complete #310 receipt coverage for all active source commands, including
   feed and push paths and retained legacy entrypoints. Verify production
   response, redirect and attachment evidence through WARC/WACZ capture and
