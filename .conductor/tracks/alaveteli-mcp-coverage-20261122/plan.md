@@ -30,6 +30,17 @@ profile with a fixture that merely mirrors its implementation.
   and the earlier [handler evidence](mcp-stock-evidence-20261122.md).
   Focused local verification: `9d23760`. The formal phase checkpoint remains
   open; no whole-phase coverage or manual acceptance is claimed.
+- [x] Task: Bind prepared MCP attachment digests to the exact bytes sent,
+  rejecting modified files and symlink replacement before source I/O. Verify
+  both provider profiles, the SDK and the pinned application offline.
+  Checkpoint `b9d3637`; [write-safety evidence](write-safety-evidence-20261123.md).
+- [x] Task: Prevent unsafe explicit stock state changes through the state
+  endpoint and correspondence field until the server enforces an atomic
+  condition. Verify denial before source I/O and unchanged upstream state.
+  Checkpoint `b9d3637`.
+- [ ] Task: Restore stock state updates only after an upstream server-side
+  conditional update has been implemented and independently qualified against
+  concurrent changes. The legacy provider's preflight remains non-atomic.
 
 ## Phase 2 — Authority read, consumer and receipt
 

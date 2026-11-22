@@ -1,5 +1,13 @@
 Generated handovers can be written here.
 
+## Local handoff — write safety, 2026-11-23
+
+- This lane completed the local Rust MCP attachment and stock state safeguards
+  at `b9d3637`, with offline tests and related Conductor evidence. Its private
+  assignment is in the ignored coordination file. Native scope: none; no live
+  source write or archive cutover is authorized. Stock state updates remain
+  blocked until a server-enforced conditional operation is qualified.
+
 ## Local handoff — requester workflows, 2026-11-22
 
 - The requester lane completed the local Rust client, CLI session, isolated

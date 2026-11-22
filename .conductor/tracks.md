@@ -223,7 +223,7 @@ This file tracks all major tracks for the project. Each track has its own detail
 - [~] **Track: Alaveteli MCP coverage and requester journeys**
   *Link: [./tracks/alaveteli-mcp-coverage-20261122/](./tracks/alaveteli-mcp-coverage-20261122/index.md)*
   *Description: Source-backed MCP fixtures, requester lifecycle, authority-read receipt integration and existing archive cutover gates.*
-  *Status: Stock MCP and CLI authority-read receipt paths have isolated pinned-upstream evidence. The fictional Rust/CLI requester journey now includes account, request, response, attachment and follow-up checks; source confirmation replay and remaining phase/cutover gaps keep the track open. [Executable plan](./tracks/alaveteli-mcp-coverage-20261122/plan.md) · [Requester evidence](./tracks/alaveteli-mcp-coverage-20261122/requester-journey-evidence-20261122.md) · [Workflow map](./tracks/alaveteli-mcp-coverage-20261122/workflow-map.md).*
+  *Status: Stock MCP and CLI authority-read receipt paths have isolated pinned-upstream evidence. The fictional Rust/CLI requester journey covers account, request, response, attachment and follow-up. MCP attachments are bound to prepared digests; explicit stock state changes are blocked pending server-enforced atomicity. Source confirmation replay and remaining phase/cutover gaps keep the track open. [Executable plan](./tracks/alaveteli-mcp-coverage-20261122/plan.md) · [Requester evidence](./tracks/alaveteli-mcp-coverage-20261122/requester-journey-evidence-20261122.md) · [Workflow map](./tracks/alaveteli-mcp-coverage-20261122/workflow-map.md).*
 
 - [~] **Track: fyi-api-coverage-audit** (REOPENED IN CONDUCTOR 2026-11-22; historical PR #126)
   *Issue: #37 (historically closed; GitHub state unchanged)*

@@ -1,0 +1,10 @@
+{
+  "upstream_revision": "3966415f0b2a9f445fa3bb25c06eaeb75ded6609",
+  "changed_attachment_rejected": true,
+  "source_correspondence_posts": 3,
+  "source_explicit_state_posts": 0,
+  "state_update_and_correspondence_state_rejected": true,
+  "source_state_after_rejection": "waiting_classification",
+  "stored_attachment_sha256": "5a2853511205ae236d5a5b9d3b16e3e980ef825c82bc20dba0f16d97fb20daba",
+  "mail_deliveries_during_import": 0
+}
