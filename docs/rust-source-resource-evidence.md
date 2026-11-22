@@ -1,7 +1,7 @@
 # Public source-resource evidence
 
 `fetch-source-resource` acquires one explicitly selected, unauthenticated
-Alaveteli request page or attachment. It writes a raw entity, canonical result,
+Alaveteli request JSON, page or attachment. It writes a raw entity, canonical result,
 acquisition receipt, WACZ and receipt-to-WARC link to fresh files. The command
 does not discover resources, access a requester session, submit forms or
 perform the legacy composite `capture` workflow.
@@ -19,7 +19,8 @@ fyi-cli verify-acquisition-receipt evidence/attachment-receipt.json \
   --wacz evidence/attachment.wacz --archive-link evidence/attachment-link.json
 ```
 
-Request-page paths have the form `/request/<slug>`. Attachment paths must be
+Request JSON paths have the form `/request/<id-or-slug>.json`, and request-page
+paths have the form `/request/<slug>`. Attachment paths must be
 under `/request/…/attach/…` or `/attachments/`; HTML attachment conversions
 are excluded. Only the attachment query `cookie_passthrough=1` is accepted,
 and query values are redacted in the receipt and WARC target URL. Paths must be

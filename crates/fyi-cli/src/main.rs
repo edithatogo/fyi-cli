@@ -260,11 +260,11 @@ pub enum Commands {
         #[arg(long, requires = "shared_rate_limit_db", value_parser = parse_interval)]
         minimum_interval_seconds: Option<std::time::Duration>,
     },
-    #[command(about = "Acquire one public request page or attachment with receipt-linked WACZ")]
+    #[command(about = "Acquire one public request resource with receipt-linked WACZ")]
     FetchSourceResource {
         /// Root-relative source path, constrained by the selected kind.
         path: String,
-        #[arg(long, value_parser = ["request-page", "attachment"])]
+        #[arg(long, value_parser = ["request-json", "request-page", "attachment"])]
         kind: String,
         #[arg(long, default_value = "https://fyi.org.nz")]
         base_url: String,
@@ -1081,6 +1081,7 @@ fn run_cli(
                     fyi_core::sync::SourceResourceEvidenceClient::new(base_url)?,
                 );
                 let kind = match kind.as_str() {
+                    "request-json" => fyi_core::sync::SourceResourceKind::RequestJson,
                     "request-page" => fyi_core::sync::SourceResourceKind::RequestPage,
                     "attachment" => fyi_core::sync::SourceResourceKind::Attachment,
                     _ => return Err("unsupported source resource kind".into()),

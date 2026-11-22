@@ -1,4 +1,4 @@
-//! Bounded public page and attachment acquisitions with receipt-linked archives.
+//! Bounded public JSON, page and attachment acquisitions with receipt-linked archives.
 
 use super::{
     preflight_sync_pull_evidence, DbPool, SourceHttpError, SyncClient, SyncPullEvidencePaths,
@@ -19,6 +19,7 @@ use std::time::Duration;
 /// The supported public source-resource routes.
 #[derive(Clone, Copy, Debug)]
 pub enum SourceResourceKind {
+    RequestJson,
     RequestPage,
     Attachment,
 }
@@ -26,6 +27,7 @@ pub enum SourceResourceKind {
 impl SourceResourceKind {
     fn name(self) -> &'static str {
         match self {
+            Self::RequestJson => "request-json",
             Self::RequestPage => "request-page",
             Self::Attachment => "attachment",
         }
@@ -33,7 +35,7 @@ impl SourceResourceKind {
 
     fn max_bytes(self) -> u64 {
         match self {
-            Self::RequestPage => 16 * 1024 * 1024,
+            Self::RequestJson | Self::RequestPage => 16 * 1024 * 1024,
             Self::Attachment => 50 * 1024 * 1024,
         }
     }
@@ -65,6 +67,17 @@ fn resource_url(base: &Url, path: &str, kind: SourceResourceKind) -> Result<Url>
     let url =
         super::requester::local_url(base, path).map_err(|_| anyhow!("invalid resource path"))?;
     match kind {
+        SourceResourceKind::RequestJson => {
+            let slug = url
+                .path()
+                .strip_prefix("/request/")
+                .and_then(|value| value.strip_suffix(".json"))
+                .unwrap_or("");
+            ensure!(
+                super::requester::valid_slug(slug) && url.query().is_none(),
+                "invalid request-JSON path"
+            );
+        }
         SourceResourceKind::RequestPage => {
             let slug = url.path().strip_prefix("/request/").unwrap_or("");
             ensure!(
@@ -130,7 +143,7 @@ impl SourceResourceEvidenceClient {
         resource_url(&self.client.base_url, path, kind).map(|_| ())
     }
 
-    /// Acquire one page or attachment; all output paths must be fresh.
+    /// Acquire one public resource; all output paths must be fresh.
     pub async fn fetch(
         &self,
         path: &str,
@@ -254,8 +267,13 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[tokio::test]
-    async fn public_page_and_binary_attachment_preserve_observed_bytes() {
+    async fn public_resources_preserve_observed_bytes() {
         for (kind, path, body) in [
+            (
+                SourceResourceKind::RequestJson,
+                "/request/123.json",
+                b"{\"id\":123}".as_slice(),
+            ),
             (
                 SourceResourceKind::RequestPage,
                 "/request/fictional",
@@ -367,6 +385,32 @@ mod tests {
         }
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         assert!(fs::read_dir(root.path()).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn request_json_requires_an_unambiguous_public_route() {
+        let client = SourceResourceEvidenceClient::new("https://source.example.test").unwrap();
+        for path in ["/request/123.json", "/request/fictional_request.json"] {
+            assert!(client
+                .validate_path(path, SourceResourceKind::RequestJson)
+                .is_ok());
+        }
+        for path in [
+            "/request/.json",
+            "/request/123",
+            "/request/123.json?key=secret",
+            "/request/123.json#fragment",
+            "/request/123/other.json",
+            "/request/%2e%2e.json",
+            "//other.example.test/request/123.json",
+        ] {
+            assert!(
+                client
+                    .validate_path(path, SourceResourceKind::RequestJson)
+                    .is_err(),
+                "accepted {path}"
+            );
+        }
     }
 
     #[tokio::test]

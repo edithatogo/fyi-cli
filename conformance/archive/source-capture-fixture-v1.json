@@ -1,0 +1,25 @@
+{
+  "schema": "urn:fyi-cli:source-capture-fixture:1",
+  "source": "https://source.invalid",
+  "request_ref": "123",
+  "responses": [
+    {
+      "kind": "request-json",
+      "path": "/request/123.json",
+      "content_type": "application/json",
+      "body": "{\"id\":123,\"url_title\":\"example_request\",\"title\":\"Fictional request\",\"authority\":{\"url_name\":\"fictional-agency\",\"name\":\"Fictional Agency\"},\"attachments\":[{\"name\":\"file.txt\",\"url\":\"https://source.invalid/attachments/file.txt\",\"content_type\":\"text/plain\"}]}"
+    },
+    {
+      "kind": "request-page",
+      "path": "/request/example_request",
+      "content_type": "text/html",
+      "body": "<html><body>Fictional request</body></html>"
+    },
+    {
+      "kind": "attachment",
+      "path": "/attachments/file.txt",
+      "content_type": "text/plain",
+      "body": "fictional attachment bytes\n"
+    }
+  ]
+}
