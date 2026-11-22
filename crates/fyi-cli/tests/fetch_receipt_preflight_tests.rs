@@ -206,3 +206,49 @@ fn fetch_archive_rejects_existing_and_database_sidecar_paths_before_io() {
         assert_eq!(fs::read(&wacz).unwrap(), b"existing");
     }
 }
+
+#[test]
+fn public_resource_rejects_unsafe_paths_and_database_aliases_before_io() {
+    let workspace = Workspace::new();
+    let database = workspace.0.join("pacing.db");
+    let invoke = |path: &str, link: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_fyi-cli"))
+            .args([
+                "fetch-source-resource",
+                path,
+                "--kind",
+                "attachment",
+                "--base-url",
+                "https://source.example.test",
+            ])
+            .arg("--shared-rate-limit-db")
+            .arg(&database)
+            .arg("--raw-file")
+            .arg(workspace.0.join("response.raw"))
+            .arg("--result-file")
+            .arg(workspace.0.join("result.json"))
+            .arg("--receipt")
+            .arg(workspace.0.join("receipt.json"))
+            .arg("--wacz")
+            .arg(workspace.0.join("capture.wacz"))
+            .arg("--archive-link")
+            .arg(link)
+            .output()
+            .unwrap()
+    };
+    for path in [
+        "https://elsewhere.example.test/attachments/a",
+        "/attachments/../private",
+        "/attachments/a?key=secret",
+    ] {
+        let output = invoke(path, &workspace.0.join("link.json"));
+        assert!(!output.status.success());
+        assert!(!database.exists());
+        assert!(fs::read_dir(&workspace.0).unwrap().next().is_none());
+    }
+    let output = invoke("/attachments/a", &workspace.0.join("pacing.db-wal"));
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("archive paths overlap"));
+    assert!(!database.exists());
+    assert!(fs::read_dir(&workspace.0).unwrap().next().is_none());
+}

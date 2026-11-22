@@ -30,7 +30,7 @@ other evidence paths. Receipt, WACZ and link publication are not a transaction;
 inspect retained files and database state after an error. The WARC reconstructs
 HTTP framing and does not retain `Location`, so it is not a redirect-chain proof.
 
-A complete HTTP error, redirect or parse/application failure produces a failed
+A complete response other than HTTP 200, or a parse/application failure, produces a failed
 receipt when the evidence can be published. An incomplete exchange cannot be
 represented honestly by receipt v1 and produces no receipt. A filesystem error
 or interruption can also leave partial evidence. Applying a list currently

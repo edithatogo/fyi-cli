@@ -300,8 +300,8 @@ impl SyncPullEvidenceClient {
 
         let outcome: Result<PullReport> = async {
             ensure!(
-                status.is_success(),
-                "sync source returned a non-success status"
+                status == StatusCode::OK,
+                "sync source returned a status other than 200"
             );
             for value in response.headers.get_all(header::CONTENT_ENCODING) {
                 let encoding = value.to_str().context("invalid source content encoding")?;
@@ -492,6 +492,30 @@ mod lineage_tests {
         );
         assert_eq!(result["applied"], 1);
         crate::source_archive::verify_source_archive(&receipt, &wacz, &link).unwrap();
+    }
+
+    #[tokio::test]
+    async fn partial_list_response_does_not_apply_or_advance_checkpoint() {
+        let db = database().await;
+        let files = EvidenceFixture::new();
+        let client = SyncPullEvidenceClient::new("https://example.test").unwrap();
+        assert!(client
+            .pull_using(&db, &files.paths(), |url| async move {
+                Ok(SyncPullResponse {
+                    version: reqwest::Version::HTTP_11,
+                    captured_at: time::OffsetDateTime::now_utc(),
+                    status: StatusCode::PARTIAL_CONTENT,
+                    url,
+                    headers: header::HeaderMap::new(),
+                    body: request_body(&[1]),
+                })
+            })
+            .await
+            .is_err());
+        assert!(db.get_latest_sync_timestamp().await.unwrap().is_none());
+        let (receipt, _) = files.read();
+        assert_eq!(receipt["status"], "failed");
+        assert_eq!(receipt["responses"][0]["status"], 206);
     }
 
     #[tokio::test]

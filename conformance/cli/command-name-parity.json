@@ -69,6 +69,7 @@
     "export-requests",
     "federation",
     "fetch-request-page",
+    "fetch-source-resource",
     "follow-up-draft",
     "follow-up-pack",
     "follow-up-variants",
@@ -159,6 +160,7 @@
   "rust_only": [
     "deadline",
     "federation",
+    "fetch-source-resource",
     "instances",
     "mcp-server",
     "mfa",

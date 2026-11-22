@@ -260,6 +260,31 @@ pub enum Commands {
         #[arg(long, requires = "shared_rate_limit_db", value_parser = parse_interval)]
         minimum_interval_seconds: Option<std::time::Duration>,
     },
+    #[command(about = "Acquire one public request page or attachment with receipt-linked WACZ")]
+    FetchSourceResource {
+        /// Root-relative source path, constrained by the selected kind.
+        path: String,
+        #[arg(long, value_parser = ["request-page", "attachment"])]
+        kind: String,
+        #[arg(long, default_value = "https://fyi.org.nz")]
+        base_url: String,
+        #[arg(long)]
+        raw_file: String,
+        #[arg(long)]
+        result_file: String,
+        #[arg(long)]
+        receipt: String,
+        #[arg(long)]
+        wacz: String,
+        #[arg(long)]
+        archive_link: String,
+        #[arg(long)]
+        shared_rate_limit_db: Option<String>,
+        #[arg(long, requires = "shared_rate_limit_db")]
+        rate_limit_name: Option<String>,
+        #[arg(long, requires = "shared_rate_limit_db", value_parser = parse_interval)]
+        minimum_interval_seconds: Option<std::time::Duration>,
+    },
     #[command(about = "Read existing shared source-pacing state")]
     RateLimitStatus {
         #[arg(long, default_value = "fyi_system.db")]
@@ -666,7 +691,7 @@ pub enum MfaCommand {
 }
 
 fn main() {
-    run_cli(|client| client, |client| client);
+    run_cli(|client| client, |client| client, |client| client);
 }
 
 #[cfg(feature = "sdk-regression-fixture")]
@@ -674,7 +699,7 @@ fn main() {
 pub(crate) fn run_stock_fixture(
     configure: fn(fyi_core::sync::RequestEvidenceClient) -> fyi_core::sync::RequestEvidenceClient,
 ) {
-    run_cli(configure, |client| client);
+    run_cli(configure, |client| client, |client| client);
 }
 
 #[cfg(feature = "sdk-regression-fixture")]
@@ -682,12 +707,25 @@ pub(crate) fn run_stock_fixture(
 pub(crate) fn run_requester_fixture(
     configure: fn(fyi_core::sync::RequesterClient) -> fyi_core::sync::RequesterClient,
 ) {
-    run_cli(|client| client, configure);
+    run_cli(|client| client, configure, |client| client);
+}
+
+#[cfg(feature = "sdk-regression-fixture")]
+#[allow(dead_code)] // Called only by the separate resource CLI test example.
+pub(crate) fn run_resource_fixture(
+    configure: fn(
+        fyi_core::sync::SourceResourceEvidenceClient,
+    ) -> fyi_core::sync::SourceResourceEvidenceClient,
+) {
+    run_cli(|client| client, |client| client, configure);
 }
 
 fn run_cli(
     configure: fn(fyi_core::sync::RequestEvidenceClient) -> fyi_core::sync::RequestEvidenceClient,
     configure_requester: fn(fyi_core::sync::RequesterClient) -> fyi_core::sync::RequesterClient,
+    configure_resource: fn(
+        fyi_core::sync::SourceResourceEvidenceClient,
+    ) -> fyi_core::sync::SourceResourceEvidenceClient,
 ) {
     let args = Cli::parse();
     // TUI diagnostics and profiling must never emit captured view contents/files.
@@ -1021,6 +1059,75 @@ fn run_cli(
             })();
             if let Err(error) = result {
                 eprintln!("Failed to acquire request with evidence: {error}");
+                std::process::exit(1);
+            }
+        }
+        Commands::FetchSourceResource {
+            path,
+            kind,
+            base_url,
+            raw_file,
+            result_file,
+            receipt,
+            wacz,
+            archive_link,
+            shared_rate_limit_db,
+            rate_limit_name,
+            minimum_interval_seconds,
+        } => {
+            let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+                let runtime = Runtime::new()?;
+                let mut client = configure_resource(
+                    fyi_core::sync::SourceResourceEvidenceClient::new(base_url)?,
+                );
+                let kind = match kind.as_str() {
+                    "request-page" => fyi_core::sync::SourceResourceKind::RequestPage,
+                    "attachment" => fyi_core::sync::SourceResourceKind::Attachment,
+                    _ => return Err("unsupported source resource kind".into()),
+                };
+                client.validate_path(path, kind)?;
+                if shared_rate_limit_db
+                    .as_deref()
+                    .is_some_and(|db| db.starts_with("sqlite:"))
+                {
+                    return Err(
+                        "resource evidence requires a filesystem pacing database path".into(),
+                    );
+                }
+                let paths = fyi_core::sync::SyncPullEvidencePaths {
+                    raw: Path::new(raw_file),
+                    result: Path::new(result_file),
+                    receipt: Path::new(receipt),
+                };
+                fyi_core::sync::preflight_sync_pull_evidence(
+                    &paths,
+                    shared_rate_limit_db.as_deref().map(Path::new),
+                )?;
+                preflight_archive_paths(
+                    wacz,
+                    archive_link,
+                    &paths,
+                    shared_rate_limit_db.as_deref(),
+                )?;
+                if let Some(db) = shared_rate_limit_db {
+                    create_database_file(db)?;
+                    let pool = runtime.block_on(DbPool::new_file(Path::new(db)))?;
+                    client = client.with_shared_pacing(
+                        pool,
+                        rate_limit_name.as_deref().unwrap_or("archive-discovery"),
+                        minimum_interval_seconds.unwrap_or(std::time::Duration::from_secs(2)),
+                    );
+                }
+                let archive = fyi_core::source_archive::SourceArchivePaths {
+                    wacz: Path::new(wacz),
+                    link: Path::new(archive_link),
+                };
+                runtime.block_on(client.fetch(path, kind, &paths, &archive))?;
+                println!("{}", std::fs::read_to_string(result_file)?);
+                Ok(())
+            })();
+            if let Err(error) = result {
+                eprintln!("Failed to acquire source resource: {error}");
                 std::process::exit(1);
             }
         }

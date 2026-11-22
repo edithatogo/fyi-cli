@@ -35,6 +35,8 @@ pub use read_contract::{
 };
 mod request_evidence;
 pub use request_evidence::RequestEvidenceClient;
+mod resource_evidence;
+pub use resource_evidence::{SourceResourceEvidenceClient, SourceResourceKind};
 
 /// In-memory attachment bytes to be used directly by a multipart write.
 pub struct UploadAttachment {

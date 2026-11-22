@@ -116,7 +116,7 @@ fn has_text(html: &str, selector: &str, expected: &str) -> bool {
     })
 }
 
-fn local_url(base: &Url, value: &str) -> R<Url> {
+pub(super) fn local_url(base: &Url, value: &str) -> R<Url> {
     let lower = value.to_ascii_lowercase();
     if value.is_empty()
         || value.len() > 4096
@@ -237,7 +237,7 @@ pub struct RequesterThread {
     pub attachments: Vec<RequesterAttachment>,
 }
 
-fn valid_slug(slug: &str) -> bool {
+pub(super) fn valid_slug(slug: &str) -> bool {
     !slug.is_empty()
         && slug.len() <= 128
         && slug

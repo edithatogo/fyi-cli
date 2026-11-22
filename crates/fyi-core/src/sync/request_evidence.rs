@@ -382,7 +382,7 @@ impl RequestEvidenceClient {
         }
         let status = response.source_status;
         let outcome = (|| -> Result<AlaveteliRequest> {
-            if !status.is_success() {
+            if status != reqwest::StatusCode::OK {
                 return Err(SourceHttpError::new(status.as_u16()).into());
             }
             for value in response.headers.get_all(header::CONTENT_ENCODING) {
@@ -782,6 +782,21 @@ mod tests {
             assert_eq!(receipt["responses"][0]["status"], status);
             assert_eq!(receipt["failure"]["type"], "RequestFetchFailed");
         }
+    }
+
+    #[tokio::test]
+    async fn partial_success_status_does_not_claim_a_complete_request() {
+        let harness = Harness::new();
+        assert!(client()
+            .await
+            .fetch_using(42, &harness.paths(), |request| async move {
+                response(request, 206, VALID, None)
+            })
+            .await
+            .is_err());
+        let receipt = harness.verified_receipt();
+        assert_eq!(receipt["status"], "failed");
+        assert_eq!(receipt["responses"][0]["status"], 206);
     }
 
     #[tokio::test]

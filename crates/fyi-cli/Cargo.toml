@@ -41,6 +41,10 @@ required-features = ["sdk-regression-fixture"]
 name = "requester-session-upstream"
 required-features = ["sdk-regression-fixture"]
 
+[[example]]
+name = "source-resource-fixture"
+required-features = ["sdk-regression-fixture"]
+
 # Public binstall is blocked until crate identity and release assets are qualified.
 # See packaging/cargo-binstall/metadata.toml and packaging/SUBMISSION_RUNBOOK.md.
 [package.metadata.binstall]

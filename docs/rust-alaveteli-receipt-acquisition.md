@@ -21,7 +21,8 @@ The raw response file is **not a WARC HTTP exchange**; complete HTTP headers,
 redirect chains, attestation and signing are not captured. An unexpected encoded body is
 retained unchanged but rejected for parsing. A 3xx response is captured as a
 failed acquisition without following its location. HTTP 304 is likewise a failed
-acquisition, without substituting cached bytes.
+acquisition, without substituting cached bytes. Only HTTP 200 can be a successful
+request acquisition; an unsolicited partial response is retained as a failure.
 
 The response URL stored in receipts has query values redacted and no credentials
 or fragment. Authentication headers and response bodies are never included in
