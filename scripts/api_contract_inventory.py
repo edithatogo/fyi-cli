@@ -76,6 +76,7 @@ REQUIRED_SURFACES = {
     "rust_api_payloads",
     "rust_sync_client",
     "rust_cli_sync_surface",
+    "rust_requester_session",
     "rust_mcp_sync_surface",
     "legacy_python_api",
     "archive_public_web",
@@ -286,6 +287,21 @@ def build_contract_inventory(repo_root: Path) -> dict[str, Any]:
             ),
         },
         {
+            "id": "rust_requester_session",
+            "surface": "Rust requester session and CLI",
+            "contract": (
+                "In-memory stock web session, registration, confirmation, login/logout, "
+                "request and follow-up previews and sends, response read and attachment download."
+            ),
+            "files": ["crates/fyi-core/src/sync/requester.rs", "crates/fyi-cli/src/requester.rs"],
+            "tests": ["tests/test_requester_upstream.py", "tests/test_requester_cli_upstream.py"],
+            "coverage": (
+                "Fictional core and CLI journeys passed against pinned Rack via private IPC; "
+                "mail and persisted request state were independently checked."
+            ),
+            "risk": "high",
+        },
+        {
             "id": "rust_mcp_sync_surface",
             "surface": "Rust MCP API-adjacent tools",
             "contract": (
@@ -395,6 +411,15 @@ def build_contract_inventory(repo_root: Path) -> dict[str, Any]:
             ),
         },
         {
+            "surface": "rust_requester_session",
+            "risk": "high",
+            "gap": (
+                "Pinned upstream accepts confirmation-link replay in a fresh session. "
+                "Provider challenges, deployed HTTP/TLS, durable idempotency and MCP "
+                "requester workflows remain unqualified."
+            ),
+        },
+        {
             "surface": "rust_mcp_sync_surface",
             "risk": "high",
             "gap": (
@@ -489,23 +514,25 @@ def render_markdown(inventory: dict[str, Any]) -> str:
         "use `k` and `request_text`; the CLI saved and verified raw/result/receipt "
         "digests against the pinned application over pipes. "
         "The opt-in MCP handler consumes the same stock read profile. | "
-        "Deployed HTTP/TLS behavior and requester sessions are not qualified; "
+        "Deployed HTTP/TLS and deployment-specific requester sessions are not qualified; "
         "MCP returns provenance, not an acquisition receipt. |",
         "| Register and confirm an account | Upstream web routes and controller tests are "
-        "documented. | No FYI CLI/MCP remote-account signup and confirmation journey is "
-        "verified. |",
-        "| Login, challenges and logout | Local MFA/session primitives and synthetic "
-        "authorization failures exist. | No supported FOI-site account session lifecycle or "
-        "provider-specific challenge behavior is verified. |",
-        "| Requester submits a new request or follow-up | Local `register-request` and a prefilled "
-        "URL are available. | Neither establishes authenticated web submission or downstream "
-        "delivery. |",
+        "documented; Rust core and CLI passed an isolated fictional signup and "
+        "confirmation. | Pinned upstream accepted a confirmation link again in a fresh "
+        "session; expiry, deployed providers and MCP requester tools remain open. |",
+        "| Login, challenges and logout | The isolated core and CLI journey verified "
+        "login, logout and rejected sessions. | Unsupported challenges stop the client; "
+        "MFA, expiry and deployment-specific session behavior remain unqualified. |",
+        "| Requester submits a new request or follow-up | The core and CLI previewed and sent "
+        "one fictional request and follow-up, with state and intercepted-mail checks. | "
+        "No live delivery, durable cross-process idempotency or requester MCP tools are proven. |",
         "| Authority imports a request, correspondence or state | Rust/Python client and governed "
         "MCP paths have synthetic tests; the stock SDK also passed an isolated pinned "
         "upstream Rack scenario. | The legacy fixture differs from the pinned upstream "
         "wire contract; deployed compatibility is unverified. |",
         "| Response attachments | Synthetic multipart tests check size/path bounds, and "
-        "the pinned upstream stored one fictional attachment with matching digest. | "
+        "the pinned upstream stored one fictional attachment with matching digest. "
+        "The requester CLI also downloaded exact response attachment bytes. | "
         "Immutable prepare-to-send bytes and deployed source acceptance remain unverified. |",
         "| Wayback receipt, WARC and WACZ | One offline fixture preserved the exact encoded "
         "entity and linked it to its verified receipt. | Other source commands, attachments, "
@@ -581,13 +608,13 @@ def render_markdown(inventory: dict[str, Any]) -> str:
             "1. Extend the verified CLI authority-read receipt path to the "
             "remaining selected sources and reconcile the MCP stock profile "
             "against each target deployment.",
-            "2. Reuse socket-free tests for selected reads, authority writes "
-            "and account/session failures; cover the requester web journey "
-            "separately from the experimental authority API.",
-            "3. Extend the isolated upstream workflow to fictional requester "
-            "accounts and intercepted mail; separately authorize any live "
-            "site smoke. Keep `archive_cutover_allowed=false` until the "
-            "existing downstream acceptance gates pass.",
+            "2. Resolve the pinned source's confirmation-link replay behavior, "
+            "qualify remaining session and challenge cases, and design any "
+            "requester MCP exposure separately from the authority API.",
+            "3. Retain the isolated requester and intercepted-mail tests; "
+            "separately authorize any live site smoke. Keep "
+            "`archive_cutover_allowed=false` until the existing downstream "
+            "acceptance gates pass.",
             "",
         ],
     )

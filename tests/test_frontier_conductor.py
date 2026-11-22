@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from scripts.verify_cli_parity import commands
 from scripts.verify_frontier_conductor import evaluate, inventory_legacy_python
 
 
@@ -37,7 +38,7 @@ def make_repo(tmp_path: Path) -> Path:
     root = tmp_path
     (root / ".conductor" / "tracks" / "frontier-rust-convergence-20261113").mkdir(parents=True)
     (root / ".conductor" / "tracks.md").write_text(
-        "- [~] **Track: frontier-rust-convergence-20261113**\n", encoding="utf-8"
+        "- [~] **Track: frontier-rust-convergence-20261113**\n", encoding="utf-8",
     )
     track = root / ".conductor" / "tracks" / "frontier-rust-convergence-20261113"
     (track / "spec.md").write_text("# Spec\n", encoding="utf-8")
@@ -104,7 +105,7 @@ def test_inventory_excludes_caches(tmp_path: Path) -> None:
 
 def test_conductor_status_runs_from_unrelated_working_directory(tmp_path: Path) -> None:
     script = Path(__file__).resolve().parents[1] / "scripts" / "check_conductor_status.py"
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603 - fixed local script and interpreter
         [sys.executable, str(script)], cwd=tmp_path, text=True,
         capture_output=True, timeout=30, check=False,
     )
@@ -113,15 +114,14 @@ def test_conductor_status_runs_from_unrelated_working_directory(tmp_path: Path) 
 
 
 def test_cli_command_parity_manifest_matches_actual_parsers() -> None:
-    from scripts.verify_cli_parity import commands
-
     root = Path(__file__).resolve().parents[1]
     manifest = json.loads(
-        (root / "conformance/cli/command-name-parity.json").read_text(encoding="utf-8")
+        (root / "conformance/cli/command-name-parity.json").read_text(encoding="utf-8"),
     )
     actual = commands(root)
     assert actual == manifest
     assert len(actual["python_commands"]) == 48
-    assert len(actual["rust_commands"]) == 46
+    assert len(actual["rust_commands"]) == 47
     assert len(actual["shared_commands"]) == 36
     assert "internet-archive-replay" in actual["shared_commands"]
+    assert "requester-session" in actual["rust_only"]

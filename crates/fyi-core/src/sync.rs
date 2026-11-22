@@ -23,6 +23,11 @@ pub use pull_evidence::{
     preflight_sync_pull_evidence, SyncPullEvidenceClient, SyncPullEvidencePaths,
 };
 mod alaveteli_stock;
+mod requester;
+pub use requester::{
+    PreparedRequesterFollowup, PreparedRequesterRequest, RequesterAttachment, RequesterClient,
+    RequesterDelivery, RequesterError, RequesterRequest, RequesterThread,
+};
 mod read_contract;
 pub use read_contract::{
     AuthorityFeedPlan, AuthorityFeedReference, AuthorityFeedReferenceKind, CacheStatus, ReadLimits,

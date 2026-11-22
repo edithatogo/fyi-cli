@@ -19,6 +19,7 @@ use time::{macros::format_description, Date};
 use tokio::runtime::Runtime;
 
 mod local;
+mod requester;
 
 #[allow(dead_code)]
 mod tui;
@@ -206,6 +207,13 @@ pub enum Commands {
         max_runtime_seconds: String,
         #[arg(long, default_value = "30.0")]
         request_timeout_seconds: String,
+    },
+    #[command(about = "Run a private, in-memory requester session over JSON lines")]
+    RequesterSession {
+        #[arg(long)]
+        base_url: String,
+        #[arg(long, help = "Allow individually authorized requester writes")]
+        enable_writes: bool,
     },
     #[command(about = "Acquire request JSON, with optional pinned authority profile")]
     FetchRequestPage {
@@ -637,7 +645,7 @@ pub enum MfaCommand {
 }
 
 fn main() {
-    run_cli(|client| client);
+    run_cli(|client| client, |client| client);
 }
 
 #[cfg(feature = "sdk-regression-fixture")]
@@ -645,11 +653,20 @@ fn main() {
 pub(crate) fn run_stock_fixture(
     configure: fn(fyi_core::sync::RequestEvidenceClient) -> fyi_core::sync::RequestEvidenceClient,
 ) {
-    run_cli(configure);
+    run_cli(configure, |client| client);
+}
+
+#[cfg(feature = "sdk-regression-fixture")]
+#[allow(dead_code)] // Called only by the separate requester CLI test example.
+pub(crate) fn run_requester_fixture(
+    configure: fn(fyi_core::sync::RequesterClient) -> fyi_core::sync::RequesterClient,
+) {
+    run_cli(|client| client, configure);
 }
 
 fn run_cli(
     configure: fn(fyi_core::sync::RequestEvidenceClient) -> fyi_core::sync::RequestEvidenceClient,
+    configure_requester: fn(fyi_core::sync::RequesterClient) -> fyi_core::sync::RequesterClient,
 ) {
     let args = Cli::parse();
     // TUI diagnostics and profiling must never emit captured view contents/files.
@@ -798,6 +815,15 @@ fn run_cli(
             };
             if let Err(error) = operation() {
                 eprintln!("Wayback replay failed: {error:#}");
+                std::process::exit(1);
+            }
+        }
+        Commands::RequesterSession {
+            base_url,
+            enable_writes,
+        } => {
+            if let Err(error) = requester::run(base_url, *enable_writes, configure_requester) {
+                eprintln!("Requester session failed: {error}");
                 std::process::exit(1);
             }
         }
