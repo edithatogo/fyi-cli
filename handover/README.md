@@ -1,5 +1,21 @@
 Generated handovers can be written here.
 
+## Local handoff — stock MCP upstream qualification, 2026-11-22
+
+- The stock qualification lane owns the isolated
+  `codex/alaveteli-sdk-upstream-qualification` worktree, SDK/source test
+  transport, fictional upstream fixture and related Conductor evidence. Its
+  private chat and checkout assignment is retained in the ignored coordination
+  file.
+- Native scope: none. The SDK and pinned Rails authority-import application
+  passed the isolated fictional-data scenario at `9d23760`; its separate mail
+  probe was intercepted and no import mail was delivered. The runtime and
+  result are recorded in the Alaveteli coverage track.
+- Next: use the isolated setup for requester signup, confirmation, login,
+  logout and authenticated request/follow-up coverage; separately verify the
+  CLI receipt handoff and archive cutover gates. No live source or cutover is
+  authorized. State preflight remains non-atomic.
+
 ## Local handoff — Alaveteli MCP stock profile, 2026-11-22
 
 - The source-adapter integration lane owns branch

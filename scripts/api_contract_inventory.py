@@ -294,11 +294,14 @@ def build_contract_inventory(repo_root: Path) -> dict[str, Any]:
                 "crates/fyi-mcp/src/main.rs::tests",
                 "tests/test_mcp_upstream_contract.py",
                 "crates/fyi-mcp/src/stock_contract_tests.rs",
+                "tests/test_mcp_stock_sdk.py",
+                "tests/test_mcp_stock_upstream.py",
             ],
             "coverage": (
                 "The existing provider has actual-binary synthetic tests. "
-                "The opt-in stock profile has five socket-free handler "
-                "fixture cases; neither fixture certifies a deployment."
+                "The opt-in stock profile passed five SDK fixture cases and "
+                "one pinned upstream Rack scenario over IPC; deployed "
+                "instances remain unqualified."
             ),
             "risk": "high",
         },
@@ -392,9 +395,9 @@ def build_contract_inventory(repo_root: Path) -> dict[str, Any]:
             "surface": "rust_mcp_sync_surface",
             "risk": "high",
             "gap": (
-                "The stock profile's selected handler cases use an in-process "
-                "synthetic fixture; the pinned upstream application and deployed "
-                "instances have not been exercised."
+                "The stock profile has passed one isolated pinned upstream "
+                "Rack scenario; deployed instances, HTTP transport and "
+                "requester sessions remain unqualified."
             ),
         },
         {
@@ -494,12 +497,12 @@ def render_markdown(inventory: dict[str, Any]) -> str:
         "URL are available. | Neither establishes authenticated web submission or downstream "
         "delivery. |",
         "| Authority imports a request, correspondence or state | Rust/Python client and governed "
-        "MCP paths have synthetic tests, including five stock handler fixture cases. | "
-        "The legacy fixture differs from the pinned upstream wire contract; "
-        "a running upstream and deployed compatibility are unverified. |",
-        "| Response attachments | Synthetic multipart tests check bytes and size/path bounds. | "
-        "Immutable prepare-to-send bytes and actual source acceptance "
-        "remain unverified. |",
+        "MCP paths have synthetic tests; the stock SDK also passed an isolated pinned "
+        "upstream Rack scenario. | The legacy fixture differs from the pinned upstream "
+        "wire contract; deployed compatibility is unverified. |",
+        "| Response attachments | Synthetic multipart tests check size/path bounds, and "
+        "the pinned upstream stored one fictional attachment with matching digest. | "
+        "Immutable prepare-to-send bytes and deployed source acceptance remain unverified. |",
         "| Wayback receipt, WARC and WACZ | One offline fixture preserved the exact encoded "
         "entity and linked it to its verified receipt. | Other source commands, attachments, "
         "live replay and downstream archive shadow parity remain open. |",
@@ -518,8 +521,11 @@ def render_markdown(inventory: dict[str, Any]) -> str:
         "that run tested the synthetic profile, not the pinned server.",
         f"The separate `{MCP_STOCK_FIXTURE}` contains the pinned reference "
         "fields and placeholder keys. The stock handler test executes all five "
-        "cases with an injected in-process transport; it does not run the "
-        "upstream application or certify a deployed server.",
+        "cases with an injected in-process transport. A separate SDK scenario "
+        "exercised the pinned upstream Rack application over pipes; neither "
+        "establishes compatibility with a deployed server. See the "
+        "[stock qualification evidence](../.conductor/tracks/"
+        "alaveteli-mcp-coverage-20261122/mcp-stock-sdk-upstream-evidence-20261122.md).",
         "",
         "| Upstream operation | Synthetic fixture case | Comparison |",
         "| --- | --- | --- |",
@@ -574,7 +580,7 @@ def render_markdown(inventory: dict[str, Any]) -> str:
             "2. Reuse socket-free tests for selected reads, authority writes "
             "and account/session failures; cover the requester web journey "
             "separately from the experimental authority API.",
-            "3. Verify a local isolated upstream workflow with synthetic "
+            "3. Extend the isolated upstream workflow to fictional requester "
             "accounts and intercepted mail; separately authorize any live "
             "site smoke. Keep `archive_cutover_allowed=false` until the "
             "existing downstream acceptance gates pass.",

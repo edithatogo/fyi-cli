@@ -14,20 +14,22 @@ profile with a fixture that merely mirrors its implementation.
     attachment/state cases and synthetic, non-secret input placeholders.
   - [x] Add negative controls for route, `k`, form JSON names, status and result
     fields; fail if a case disappears or the pinned reference drifts.
-- [~] Task: Add an explicit source-profile choice to the existing MCP policy.
+- [x] Task: Add an explicit source-profile choice to the existing MCP policy.
   - [x] Compare the old fixture against the five pinned cases, then implement
     the opt-in matching source operations and execute those five cases through
     the actual MCP handlers with an injected source. Checkpoint: `841ec7a`.
   - [x] Preserve the old profile, guarded confirmation, idempotency journal,
     authorization, size bounds and failure privacy; five legacy handler cases
     and the focused guard suites pass offline. Checkpoint: `841ec7a`.
-  - [~] The handler/source contracts run socket-free. Re-run the official SDK
-    against the new stock profile and retain the existing provider SDK evidence;
-    the new-profile SDK path was not executed in this checkpoint.
+  - [x] Run the official SDK through all five stock cases and the actual pinned
+    upstream Rack application, retaining the existing provider SDK evidence.
+    The tests use pipes and network-denying sandboxes. Checkpoint: `9d23760`.
 - [~] Task: Phase verification and checkpoint; record exact focused commands,
   fixture revision, executed binary/transport and untested deployment scope.
-  See [handler evidence](mcp-stock-evidence-20261122.md); the SDK and pinned
-  upstream application are not yet qualified, so the phase remains open.
+  See [SDK and upstream evidence](mcp-stock-sdk-upstream-evidence-20261122.md)
+  and the earlier [handler evidence](mcp-stock-evidence-20261122.md).
+  Focused local verification: `9d23760`. The formal phase checkpoint remains
+  open; no whole-phase coverage or manual acceptance is claimed.
 
 ## Phase 2 — Authority read, consumer and receipt
 
@@ -51,19 +53,20 @@ profile with a fixture that merely mirrors its implementation.
 
 ## Phase 3 — Requester account and session
 
-- [ ] Task: Prepare a pinned, isolated upstream test environment using the
+- [~] Task: Prepare a pinned, isolated upstream test environment using the
   project's existing upstream setup where possible; seed only fictional users,
   authority and request content, and intercept outbound mail.
-  - [ ] Provision a disposable checkout at `3966415f0b2a9f445fa3bb25c06eaeb75ded6609`;
-    confirm its exact SHA with `git rev-parse HEAD` and record runtime versions.
-  - [ ] Use the [upstream development setup](https://alaveteli.org/docs/installing/docker/)
-    only after qualifying its downloads and isolation. Run tests via in-process
-    Rack or pipe-based IPC, a private test database and ActionMailer test
-    delivery; reject external and loopback TCP/UDP access and real mailboxes.
-  - [ ] Implement a repository-local runner that verifies those isolation
+  - [x] Provision a disposable checkout at `3966415f0b2a9f445fa3bb25c06eaeb75ded6609`;
+    confirm its exact SHA and record runtime versions. `9d23760`.
+  - [x] Run the pinned Rails application through pipe-based Rack IPC, a private
+    test database and ActionMailer test delivery, with TCP/UDP denied and no
+    real mailboxes. The native-build accommodation and scope are recorded in
+    the [evidence](mcp-stock-sdk-upstream-evidence-20261122.md). `9d23760`.
+  - [~] Extend the repository-local runner that verifies those isolation
     conditions, seeds fictional records, invokes the focused upstream specs
     and requester bridge, captures mail in memory and resets only its own data.
-    Record its exact command, runtime and successful isolation proof.
+    The authority-import scenario, fictional records and mail probe pass;
+    requester users, specs and bridge remain untested. `9d23760`.
 - [ ] Task: Cover signup and confirmation.
   - [ ] Capture the pinned signup form, CSRF/session and confirmation-token
     behavior; write failing valid, duplicate, invalid, expired and replay cases.
