@@ -36,6 +36,19 @@ pub use read_contract::{
 mod request_evidence;
 pub use request_evidence::RequestEvidenceClient;
 
+/// In-memory attachment bytes to be used directly by a multipart write.
+pub struct UploadAttachment {
+    pub filename: String,
+    pub bytes: Vec<u8>,
+}
+
+/// Maximum files in one correspondence upload.
+pub const MAX_ATTACHMENT_COUNT: usize = 8;
+/// Maximum bytes in one attachment.
+pub const MAX_ATTACHMENT_BYTES: u64 = 50 * 1024 * 1024;
+/// Maximum combined attachment bytes in one upload.
+pub const MAX_TOTAL_ATTACHMENT_BYTES: u64 = 100 * 1024 * 1024;
+
 /// An HTTP status observed by the guarded source client.
 ///
 /// The typed value contains no response body, URL, credential or header. A
@@ -1175,18 +1188,7 @@ impl SyncClient {
             .join(&format!("api/v2/request/{request_id}/correspondence.json"))
             .context("failed to build correspondence URL")?;
 
-        let direction = serde_json::to_string(&payload.direction)
-            .context("failed to serialize correspondence direction")?
-            .trim_matches('"')
-            .to_owned();
-        let mut form = reqwest::multipart::Form::new()
-            .text("direction", direction)
-            .text("body", payload.body.clone())
-            .text("sent_at", payload.sent_at.clone());
-        if let Some(state) = &payload.state {
-            form = form.text("state", state.clone());
-        }
-
+        let mut form = Self::correspondence_upload_form(payload)?;
         form = Self::add_attachment_parts(form, attachments, false).await?;
 
         let response = self
@@ -1201,17 +1203,94 @@ impl SyncClient {
             .context("failed to parse correspondence response")
     }
 
+    /// Add correspondence using caller-supplied bytes without reopening paths.
+    pub async fn add_correspondence_with_attachment_bytes(
+        &self,
+        request_id: i64,
+        payload: &AddCorrespondencePayload,
+        attachments: Vec<UploadAttachment>,
+    ) -> Result<CorrespondenceResponse> {
+        let url = self
+            .base_url
+            .join(&format!("api/v2/request/{request_id}/correspondence.json"))?;
+        let form = Self::correspondence_upload_form(payload)?;
+        let form = Self::add_attachment_bytes_parts(form, attachments, false)?;
+        let response = self
+            .send_guarded(self.http.post(url).multipart(form))
+            .await?;
+        ensure_success(response, "correspondence endpoint")
+            .await?
+            .json::<CorrespondenceResponse>()
+            .await
+            .context("failed to parse correspondence response")
+    }
+
+    fn correspondence_upload_form(
+        payload: &AddCorrespondencePayload,
+    ) -> Result<reqwest::multipart::Form> {
+        let direction = serde_json::to_string(&payload.direction)
+            .context("failed to serialize correspondence direction")?
+            .trim_matches('"')
+            .to_owned();
+        let mut form = reqwest::multipart::Form::new()
+            .text("direction", direction)
+            .text("body", payload.body.clone())
+            .text("sent_at", payload.sent_at.clone());
+        if let Some(state) = &payload.state {
+            form = form.text("state", state.clone());
+        }
+        Ok(form)
+    }
+
+    fn add_attachment_bytes_parts(
+        mut form: reqwest::multipart::Form,
+        attachments: Vec<UploadAttachment>,
+        stock: bool,
+    ) -> Result<reqwest::multipart::Form> {
+        if attachments.len() > MAX_ATTACHMENT_COUNT {
+            return Err(anyhow!("attachment count exceeds the 8 file limit"));
+        }
+        let mut total = 0_u64;
+        for (index, attachment) in attachments.into_iter().enumerate() {
+            if attachment.filename.is_empty()
+                || attachment.filename.len() > 1024
+                || attachment.filename.chars().any(char::is_control)
+                || attachment.filename.contains(['/', '\\', ':'])
+                || attachment.bytes.len() as u64 > MAX_ATTACHMENT_BYTES
+            {
+                return Err(anyhow!("attachment is invalid or exceeds the 50 MiB limit"));
+            }
+            total = total
+                .checked_add(attachment.bytes.len() as u64)
+                .ok_or_else(|| anyhow!("attachment byte total overflow"))?;
+            if total > MAX_TOTAL_ATTACHMENT_BYTES {
+                return Err(anyhow!(
+                    "attachments exceed the 100 MiB aggregate upload limit"
+                ));
+            }
+            let mime = Self::attachment_mime(Path::new(&attachment.filename))
+                .ok_or_else(|| anyhow!("attachment has an unsupported MIME type"))?;
+            let part = reqwest::multipart::Part::bytes(attachment.bytes)
+                .file_name(attachment.filename)
+                .mime_str(mime)?;
+            let name = if stock {
+                "attachments[]".to_owned()
+            } else {
+                format!("attachment_{index}")
+            };
+            form = form.part(name, part);
+        }
+        Ok(form)
+    }
+
     async fn add_attachment_parts<P: AsRef<Path>>(
         mut form: reqwest::multipart::Form,
         attachments: &[P],
         stock: bool,
     ) -> Result<reqwest::multipart::Form> {
-        const MAX_ATTACHMENTS: usize = 8;
-        const MAX_ATTACHMENT_BYTES: u64 = 50 * 1024 * 1024;
-        const MAX_TOTAL_ATTACHMENT_BYTES: u64 = 100 * 1024 * 1024;
-        if attachments.len() > MAX_ATTACHMENTS {
+        if attachments.len() > MAX_ATTACHMENT_COUNT {
             return Err(anyhow!(
-                "attachment count exceeds the {MAX_ATTACHMENTS} file limit"
+                "attachment count exceeds the {MAX_ATTACHMENT_COUNT} file limit"
             ));
         }
 
@@ -1300,7 +1379,8 @@ impl SyncClient {
             .context("failed to parse request state response")
     }
 
-    fn attachment_mime(path: &Path) -> Option<&'static str> {
+    /// Return the allowlisted upload MIME type for a filename.
+    pub fn attachment_mime(path: &Path) -> Option<&'static str> {
         match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
             "csv" => Some("text/csv"),
             "doc" => Some("application/msword"),
@@ -1320,9 +1400,8 @@ impl SyncClient {
         }
     }
 
-    /// Update a request only when its remote state still matches the caller's
-    /// expected value. This prevents stale clients from overwriting a newer
-    /// remote transition; the server remains authoritative for final policy.
+    /// Preflight the expected state before a legacy-provider update.
+    /// This is not atomic unless the server enforces the forwarded condition.
     pub async fn update_request_state_if_current(
         &self,
         request_id: i64,

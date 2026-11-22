@@ -318,9 +318,9 @@ def build_contract_inventory(repo_root: Path) -> dict[str, Any]:
             ],
             "coverage": (
                 "The existing provider has actual-binary synthetic tests. "
-                "The opt-in stock profile passed five SDK fixture cases and "
-                "one pinned upstream Rack scenario over IPC; deployed "
-                "instances remain unqualified."
+                "The stock SDK and pinned Rack scenario exercise reads, imports, "
+                "attachment digests and fail-closed state changes over IPC; "
+                "deployed instances remain unqualified."
             ),
             "risk": "high",
         },
@@ -424,8 +424,9 @@ def build_contract_inventory(repo_root: Path) -> dict[str, Any]:
             "risk": "high",
             "gap": (
                 "The stock profile has passed one isolated pinned upstream "
-                "Rack scenario; deployed instances, HTTP transport and "
-                "requester sessions remain unqualified."
+                "Rack scenario; explicit stock state changes are disabled until "
+                "server-enforced atomicity exists. Deployed instances, HTTP "
+                "transport and requester MCP sessions remain unqualified."
             ),
         },
         {
@@ -528,12 +529,13 @@ def render_markdown(inventory: dict[str, Any]) -> str:
         "No live delivery, durable cross-process idempotency or requester MCP tools are proven. |",
         "| Authority imports a request, correspondence or state | Rust/Python client and governed "
         "MCP paths have synthetic tests; the stock SDK also passed an isolated pinned "
-        "upstream Rack scenario. | The legacy fixture differs from the pinned upstream "
-        "wire contract; deployed compatibility is unverified. |",
+        "upstream Rack scenario. | Explicit stock state updates are disabled until the "
+        "server enforces an atomic condition; deployed compatibility is unverified. |",
         "| Response attachments | Synthetic multipart tests check size/path bounds, and "
         "the pinned upstream stored one fictional attachment with matching digest. "
-        "The requester CLI also downloaded exact response attachment bytes. | "
-        "Immutable prepare-to-send bytes and deployed source acceptance remain unverified. |",
+        "MCP preparation binds SHA-256 and sends only matching attachment bytes; "
+        "the requester CLI downloaded exact response attachment bytes. | "
+        "Deployed source acceptance and other platforms remain unverified. |",
         "| Wayback receipt, WARC and WACZ | One offline fixture preserved the exact encoded "
         "entity and linked it to its verified receipt. | Other source commands, attachments, "
         "live replay and downstream archive shadow parity remain open. |",
@@ -553,8 +555,10 @@ def render_markdown(inventory: dict[str, Any]) -> str:
         f"The separate `{MCP_STOCK_FIXTURE}` contains the pinned reference "
         "fields and placeholder keys. The stock handler test executes all five "
         "cases with an injected in-process transport. A separate SDK scenario "
-        "exercised the pinned upstream Rack application over pipes; neither "
-        "establishes compatibility with a deployed server. See the "
+        "exercised the pinned upstream Rack application over pipes. The "
+        "state fixture is now a fail-closed negative case, and state fields "
+        "in correspondence are disabled; neither fixture establishes "
+        "compatibility with a deployed server. See the "
         "[stock qualification evidence](../.conductor/tracks/"
         "alaveteli-mcp-coverage-20261122/mcp-stock-sdk-upstream-evidence-20261122.md).",
         "",

@@ -257,14 +257,33 @@ async def exercise_upstream() -> None:
                 {**base, "direction": "request", "body": "Fictional follow-up."},
                 "followup",
             )
+            attachment_payload = {
+                **base,
+                "direction": "response",
+                "body": "Fictional response with attachment.",
+                "attachments": ["report.txt"],
+            }
+            prepared_attachment = await session.call_tool(
+                "remote_add_correspondence",
+                {**attachment_payload, "instance_id": "synthetic", "phase": "prepare",
+                 "idempotency_key": "changed-attachment"},
+            )
+            assert not prepared_attachment.isError
+            assert prepared_attachment.structuredContent["attachment_digests"] == [
+                {"bytes": len(ATTACHMENT), "sha256": hashlib.sha256(ATTACHMENT).hexdigest()},
+            ]
+            (root / "report.txt").write_bytes(b"Changed fictional attachment")
+            denied_attachment = await session.call_tool(
+                "remote_add_correspondence",
+                {"instance_id": "synthetic", "phase": "commit",
+                 "idempotency_key": "changed-attachment",
+                 "confirmation_token": prepared_attachment.structuredContent["confirmation_token"]},
+            )
+            assert denied_attachment.isError
+            (root / "report.txt").write_bytes(ATTACHMENT)
             await write(
                 "remote_add_correspondence",
-                {
-                    **base,
-                    "direction": "response",
-                    "body": "Fictional response with attachment.",
-                    "attachments": ["report.txt"],
-                },
+                attachment_payload,
                 "attachment",
             )
             read = await session.call_tool(
@@ -285,23 +304,21 @@ async def exercise_upstream() -> None:
                     "state": "successful",
                 },
             )
-            assert not stale.isError
+            assert stale.isError
             rejected = await session.call_tool(
-                "remote_update_state",
+                "remote_add_correspondence",
                 {
-                    "instance_id": "synthetic",
-                    "phase": "commit",
-                    "idempotency_key": "stale",
-                    "confirmation_token": stale.structuredContent["confirmation_token"],
+                    **base, "instance_id": "synthetic", "phase": "prepare",
+                    "idempotency_key": "state-in-response", "direction": "response",
+                    "body": "Fictional response", "state": "successful",
                 },
             )
             assert rejected.isError
-            updated = await write(
-                "remote_update_state",
-                {"request_id": request_id, "expected_current_state": state, "state": "successful"},
-                "state",
+            read_after = await session.call_tool(
+                "remote_get_request", {"instance_id": "synthetic", "request_id": request_id},
             )
-            assert updated["state"]["updated"] is True
+            assert not read_after.isError
+            assert read_after.structuredContent["request"]["status"] == state
 
     report = json.loads((root / "upstream-report.json").read_text(encoding="utf-8"))
     assert report["rails_environment"] == "test"
@@ -311,19 +328,22 @@ async def exercise_upstream() -> None:
     assert report["request_count"] == 1
     assert report["request_id"] == request_id
     assert report["title"] == "Fictional records"
-    assert report["status"] == "successful"
+    assert report["status"] == "waiting_classification"
     assert report["requests"].count({"method": "POST", "path": "/api/v2/request.json"}) == 1
+    assert report["requests"].count(
+        {"method": "POST", "path": f"/api/v2/request/{request_id}.json"},
+    ) == 3
     assert (
         report["requests"].count(
             {"method": "POST", "path": f"/api/v2/request/{request_id}/update.json"},
         )
-        == 1
+        == 0
     )
     assert (
         report["requests"].count(
             {"method": "GET", "path": f"/api/v2/request/{request_id}.json"},
         )
-        == 4
+        == 3
     )
     assert report["outgoing_bodies"] == [
         "Please provide the fictional records for 2025.",
@@ -332,10 +352,21 @@ async def exercise_upstream() -> None:
     assert len(report["incoming_bodies"]) == 2
     assert "Fictional first response." in report["incoming_bodies"][0]
     assert "Fictional response with attachment." in report["incoming_bodies"][1]
-    assert {"sent", "followup_sent", "response", "status_update"} <= set(report["events"])
+    assert {"sent", "followup_sent", "response"} <= set(report["events"])
+    assert "status_update" not in report["events"]
     assert report["attachments"] == [
         {"filename": "report.txt", "sha256": hashlib.sha256(ATTACHMENT).hexdigest()},
     ]
+    (root / "write-safety-summary.json").write_text(json.dumps({
+        "upstream_revision": UPSTREAM_REV,
+        "changed_attachment_rejected": True,
+        "source_correspondence_posts": 3,
+        "source_explicit_state_posts": 0,
+        "state_update_and_correspondence_state_rejected": True,
+        "source_state_after_rejection": report["status"],
+        "stored_attachment_sha256": report["attachments"][0]["sha256"],
+        "mail_deliveries_during_import": report["mail_deliveries_during_import"],
+    }, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -31,12 +31,19 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
             .iter()
             .find(|item| item["id"] == case_id)
             .ok_or("fixture case missing")?;
-        let queue = Arc::new(Mutex::new(VecDeque::from(
-            case["exchanges"]
-                .as_array()
-                .ok_or("fixture exchanges missing")?
-                .clone(),
-        )));
+        let mut exchanges = case["exchanges"]
+            .as_array()
+            .ok_or("fixture exchanges missing")?
+            .clone();
+        if case_id == "state_preflight" {
+            exchanges.clear();
+        } else if case_id.starts_with("correspondence") {
+            exchanges[0]["request_parts"]
+                .as_object_mut()
+                .ok_or("fixture parts missing")?
+                .remove("state");
+        }
+        let queue = Arc::new(Mutex::new(VecDeque::from(exchanges)));
         let transport_queue = queue.clone();
         let client = base_client.with_sdk_fixture_transport(move |mut request| {
             let exchange = transport_queue.lock().expect("fixture lock").pop_front();

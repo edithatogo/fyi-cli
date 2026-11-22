@@ -4,10 +4,7 @@
 
 use super::*;
 use crate::api::CorrespondenceDirection;
-use read_contract::{
-    parse_upstream_authority_request, safe_source_error, upstream_authority_request_url,
-    validate_authority_key,
-};
+use read_contract::{safe_source_error, validate_authority_key};
 
 fn invalid() -> anyhow::Error {
     SourceReadError::new(SourceFailureKind::Validation).into()
@@ -17,32 +14,25 @@ fn malformed() -> anyhow::Error {
     SourceReadError::new(SourceFailureKind::MalformedPayload).into()
 }
 
-// `calculate_status` exposes more values than the four states accepted by the
-// authority update endpoint. These are comparison inputs, never write targets.
-fn validate_stock_current_state(state: &str) -> Result<()> {
-    match state {
-        "waiting_classification"
-        | "waiting_response"
-        | "waiting_response_overdue"
-        | "waiting_response_very_overdue"
-        | "not_held"
-        | "rejected"
-        | "partially_successful"
-        | "successful"
-        | "waiting_clarification"
-        | "gone_postal"
-        | "internal_review"
-        | "error_message"
-        | "requires_admin"
-        | "attention_requested"
-        | "user_withdrawn"
-        | "vexatious"
-        | "not_foi" => Ok(()),
-        _ => Err(invalid()),
-    }
-}
-
 impl SyncClient {
+    fn stock_correspondence_data(
+        &self,
+        key: &str,
+        request_id: i64,
+        payload: &AddCorrespondencePayload,
+        has_attachments: bool,
+    ) -> Result<(Url, String)> {
+        if request_id <= 0
+            || payload.state.is_some()
+            || (payload.direction == CorrespondenceDirection::Request && has_attachments)
+        {
+            return Err(invalid());
+        }
+        let url = self.stock_url(&format!("api/v2/request/{request_id}.json"), key)?;
+        let json = serde_json::json!({"direction":payload.direction, "body":payload.body, "sent_at":payload.sent_at}).to_string();
+        Ok((url, json))
+    }
+
     fn stock_url(&self, path: &str, key: &str) -> Result<Url> {
         validate_authority_key(key)?;
         self.base_url.join(path).map_err(|_| invalid())
@@ -160,30 +150,14 @@ impl SyncClient {
         payload: &AddCorrespondencePayload,
         attachments: &[P],
     ) -> Result<CorrespondenceResponse> {
-        if request_id <= 0
-            || (payload.direction == CorrespondenceDirection::Request
-                && (!attachments.is_empty() || payload.state.is_some()))
-        {
-            return Err(invalid());
-        }
-        if let Some(state) = &payload.state {
-            validate_request_state(state).map_err(|_| invalid())?;
-        }
-        let url = self.stock_url(&format!("api/v2/request/{request_id}.json"), key)?;
-        let json = serde_json::json!({"direction":payload.direction, "body":payload.body, "sent_at":payload.sent_at}).to_string();
+        let (url, json) =
+            self.stock_correspondence_data(key, request_id, payload, !attachments.is_empty())?;
         let request = if attachments.is_empty() {
-            let mut fields = vec![("k", key), ("correspondence_json", json.as_str())];
-            if let Some(state) = &payload.state {
-                fields.push(("state", state));
-            }
-            self.stock_form(url, &fields)
+            self.stock_form(url, &[("k", key), ("correspondence_json", json.as_str())])
         } else {
             let mut form = reqwest::multipart::Form::new()
                 .text("k", key.to_owned())
                 .text("correspondence_json", json);
-            if let Some(state) = &payload.state {
-                form = form.text("state", state.clone());
-            }
             form = Self::add_attachment_parts(form, attachments, true)
                 .await
                 .map_err(|_| invalid())?;
@@ -194,71 +168,47 @@ impl SyncClient {
         Ok(CorrespondenceResponse { success: true })
     }
 
-    /// Preflight the expected state before the stock authority state update.
-    /// The pinned upstream server does not guarantee an atomic compare-and-set.
-    pub async fn stock_update_state_if_current(
+    /// Import correspondence using verified in-memory attachment bytes.
+    pub async fn stock_add_correspondence_with_attachment_bytes(
         &self,
         key: &str,
         request_id: i64,
-        expected: &str,
-        payload: &UpdateRequestStatePayload,
-    ) -> Result<UpdateRequestStateResponse> {
-        validate_stock_current_state(expected)?;
-        validate_request_state(&payload.state).map_err(|_| invalid())?;
-        let get_url = upstream_authority_request_url(&self.base_url, request_id, key)?;
-        let response = self
-            .send_guarded_with_limits_using(
-                self.http
-                    .get(get_url.clone())
-                    .header(header::ACCEPT_ENCODING, "identity"),
-                None,
-                false,
-                "alaveteli_authority_request",
-                |request| self.execute_stock_request(request),
-            )
-            .await
-            .map_err(safe_source_error)?;
-        if response.final_url != get_url {
-            return Err(invalid());
+        payload: &AddCorrespondencePayload,
+        attachments: Vec<UploadAttachment>,
+    ) -> Result<CorrespondenceResponse> {
+        if attachments.is_empty() {
+            return self
+                .stock_add_correspondence(key, request_id, payload, &[] as &[&Path])
+                .await;
         }
-        let response = ensure_success(response, "authority request endpoint")
-            .await
-            .map_err(safe_source_error)?;
-        let current = parse_upstream_authority_request(&response.body, request_id)?;
-        if current.status.as_deref() != Some(expected) {
-            return Err(invalid());
-        }
-        let etag = response.headers.get(header::ETAG).cloned();
-        let url = self.stock_url(&format!("api/v2/request/{request_id}/update.json"), key)?;
-        let mut request = self.stock_form(url, &[("k", key), ("state", &payload.state)]);
-        if let Some(etag) = etag {
-            request = request.header(header::IF_MATCH, etag);
-        }
-        let response = self.stock_send(request).await?;
+        let (url, json) = self.stock_correspondence_data(key, request_id, payload, true)?;
+        let form = reqwest::multipart::Form::new()
+            .text("k", key.to_owned())
+            .text("correspondence_json", json);
+        let form =
+            Self::add_attachment_bytes_parts(form, attachments, true).map_err(|_| invalid())?;
+        let response = self.stock_send(self.http.post(url).multipart(form)).await?;
         self.stock_result(&response, key)?;
-        Ok(UpdateRequestStateResponse { updated: true })
+        Ok(CorrespondenceResponse { success: true })
+    }
+
+    /// Reject stock state updates until the server supports atomic comparison.
+    pub async fn stock_update_state_if_current(
+        &self,
+        _key: &str,
+        _request_id: i64,
+        _expected: &str,
+        _payload: &UpdateRequestStatePayload,
+    ) -> Result<UpdateRequestStateResponse> {
+        Err(anyhow!(
+            "stock state updates require a server-enforced atomic condition"
+        ))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn stock_comparison_accepts_calculated_states_without_expanding_write_targets() {
-        for current in [
-            "waiting_classification",
-            "waiting_response_overdue",
-            "waiting_response_very_overdue",
-            "not_held",
-            "waiting_clarification",
-            "internal_review",
-        ] {
-            assert!(validate_stock_current_state(current).is_ok());
-            assert!(validate_request_state(current).is_err());
-        }
-        assert!(validate_stock_current_state("unknown_state").is_err());
-    }
 
     #[tokio::test]
     async fn stock_writes_reject_opaque_clients_without_a_no_redirect_transport() {

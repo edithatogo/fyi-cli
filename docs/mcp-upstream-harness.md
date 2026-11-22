@@ -5,15 +5,15 @@ response shapes differ from stock Alaveteli. The stock profile has a separate
 SDK fixture and an isolated, pinned upstream application test described below.
 See the [coverage contract](api-contract-inventory.md) for their scope.
 
-## Stock SDK and pinned application — 2026-11-22
+## Stock SDK and pinned application
 
 `tests/test_mcp_stock_sdk.py` drives the real MCP handlers through the official
 Python SDK and the five stock fixture cases. The separately invoked
 `tests/test_mcp_stock_upstream.py` uses the same handlers and stock source
 client, but replaces the fixture responses with the pinned Alaveteli Rails
 application's actual Rack entrypoint over process pipes. It checks a fictional
-authority import, read, response, follow-up, multipart attachment, stale state
-rejection, successful state update and confirmation replay denial. The Rails
+authority import, read, response, follow-up, multipart attachment, changed-file
+rejection, stock state-change denial and confirmation replay denial. The Rails
 database is independently checked for the request, events, response bodies and
 attachment digest. The API import produces no outgoing mail; a separate
 fictional ActionMailer probe verifies that delivery is intercepted in memory.
@@ -25,7 +25,8 @@ source, socket restrictions, PostgreSQL `listen_addresses`, Redis port and
 Rails test mail delivery. It has no hosted services or live accounts. The
 transport replaces HTTP with IPC, so the test is not evidence for DNS, TLS,
 real network deployment, authentication sessions or requester-side forms.
-The source state check is a preflight, not an atomic compare-and-set.
+The stock source cannot enforce atomic compare-and-set; explicit state changes
+are disabled before source I/O.
 
 The opt-in test requires a separately provisioned disposable test database and
 the pinned source and Ruby bundle. Set `FYI_MCP_STOCK_UPSTREAM_ROOT`,
@@ -47,7 +48,8 @@ cargo build --locked --offline -p fyi-mcp --example stock-sdk-fixture --features
 ```
 
 The exact executed environment, native-build accommodation and results are in
-the [Conductor evidence](../.conductor/tracks/alaveteli-mcp-coverage-20261122/mcp-stock-sdk-upstream-evidence-20261122.md).
+the [earlier Conductor evidence](../.conductor/tracks/alaveteli-mcp-coverage-20261122/mcp-stock-sdk-upstream-evidence-20261122.md)
+and the [current write-safety evidence](../.conductor/tracks/alaveteli-mcp-coverage-20261122/write-safety-evidence-20261123.md).
 
 ## CLI authority read and receipt — 2026-11-22
 
@@ -85,16 +87,17 @@ The separate `upstream-stock-v1.json` fixture follows the pinned controller at
 exercised through the actual Rust MCP JSON-RPC handler and guarded source
 client using an in-process transport with networking denied. The five cases
 cover request read, create, correspondence with and without an attachment, and
-state preflight/update. Write cases exercise prepare, commit, consumed-token
+a rejected state update. Permitted writes exercise prepare, commit, consumed-token
 rejection and cached replay; the fixture checks routes, keys, forms, attachment
-bytes and result shapes. Additional tests cover a missing key, stale state,
-source errors, redirect responses, and ETag forwarding.
+bytes and result shapes. Additional tests cover missing keys, changed files,
+symlinks, source errors and redirects. Explicit state in correspondence is rejected.
 
 That earlier run was a handler-level contract against synthetic responses. It
 did not run the pinned upstream application or the official SDK against the new
 profile, and did not establish requester-account behavior or deployed compatibility.
-Stock state preflight is not atomic. The [operator guide](remote-mcp-security.md)
-describes explicit selection, credentials and retained safeguards.
+The [operator guide](remote-mcp-security.md) describes current selection,
+credentials and retained safeguards; the earlier run predated the fail-closed
+stock state restriction.
 
 ```sh
 cargo test --locked --offline -p fyi-mcp --features sdk-regression-fixture stock_contract_tests
@@ -114,8 +117,8 @@ The [read contract](remote-mcp-read-contract.md) explains the new shared source
 client and propagated raw request/byte/time limits. Earlier observations below
 about reconstructed read clients or missing typed errors refer to the older
 implementation; they no longer describe current read code. Broader #169/#171/#173
-requirements such as write attachment atomicity, filesystem-cache corruption,
-whole-process peak RSS and exhaustive source/platform qualification still require
+requirements such as filesystem-cache corruption, whole-process peak RSS and
+exhaustive source/platform qualification still require
 their own evidence. Current executed checks are recorded in the existing #170
 Conductor track; added tests alone are not proof of a passing run.
 
@@ -149,7 +152,7 @@ cases explicitly skip elsewhere; fixture-inventory checks still run. Those skips
 are unexecuted Windows/macOS acceptance, not passes. The source HTTP
 implementation, platform TLS roots and operating-system trust remain unchanged.
 
-## Executed matrix
+## Earlier legacy-provider matrix
 
 | Surface | Assertions |
 | --- | --- |
@@ -240,10 +243,10 @@ The original tracks remain active:
   Early cancellation of an oversized multi-chunk stream, raw-byte/request budget
   propagation, peak memory and reused-cache corruption still need source-owned
   evidence; timeout closure does not establish those separate bounds.
-- **Writes:** multipart success does not prove immutable bytes across preparation
-  and source path reopen. Immutable attachment submission and atomic upstream
-  state changes remain explicit #171 dependencies. Durable replay/audit is the
-  separate #457 increment.
+- **Writes:** preparation now binds attachment digests and commit submits only
+  matching bytes. Explicit stock state changes are blocked until atomic source
+  support exists. The legacy profile's preflight does not establish atomicity;
+  durable replay/audit remains the separate #457 increment.
 - **Compatibility:** Windows/macOS runtime/ACL, complete compiler/client coverage,
   broader source mutations and genuine profile-withdrawal/migration evidence
   remain open. No protocol profile is invented or declared deprecated here.

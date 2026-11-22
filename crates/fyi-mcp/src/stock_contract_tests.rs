@@ -4,6 +4,7 @@ use super::*;
 use crate::policy::{RemoteBudget, RemoteInstancePolicy};
 use crate::write_journal::WriteJournal;
 use std::collections::{BTreeSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 const KEY: &str = "<injected-at-runtime>";
@@ -75,9 +76,16 @@ async fn stock_fixture_exercises_five_mcp_cases_and_write_guards_without_network
         ));
         std::fs::create_dir(&directory).unwrap();
         std::fs::write(directory.join("report.txt"), "Synthetic attachment").unwrap();
-        let exchanges = Arc::new(Mutex::new(VecDeque::from(
-            case["exchanges"].as_array().unwrap().clone(),
-        )));
+        let mut expected_exchanges = case["exchanges"].as_array().unwrap().clone();
+        if id == "state_preflight" {
+            expected_exchanges.clear();
+        } else if id.starts_with("correspondence") {
+            expected_exchanges[0]["request_parts"]
+                .as_object_mut()
+                .unwrap()
+                .remove("state");
+        }
+        let exchanges = Arc::new(Mutex::new(VecDeque::from(expected_exchanges)));
         let queued = exchanges.clone();
         let identity = fyi_core::agent_runtime::ClientIdentity::default_identity(None).unwrap();
         let client =
@@ -219,7 +227,6 @@ async fn stock_fixture_exercises_five_mcp_cases_and_write_guards_without_network
                     )
                     .unwrap();
                     args["request_id"] = json!(7001);
-                    args["state"] = json!("successful");
                     if id == "correspondence_multipart" {
                         args["attachments"] = json!(["report.txt"]);
                     }
@@ -235,6 +242,13 @@ async fn stock_fixture_exercises_five_mcp_cases_and_write_guards_without_network
             args["phase"] = json!("prepare");
             args["idempotency_key"] = json!("fixture-operation");
             let prepared = call(&db, &policy, &gate, tool, args.clone()).await;
+            if id == "state_preflight" {
+                assert_eq!(prepared["isError"], true);
+                assert!(exchanges.lock().unwrap().is_empty());
+                journal.close().await;
+                std::fs::remove_dir_all(&directory).unwrap();
+                continue;
+            }
             assert!(
                 !prepared["isError"].as_bool().unwrap_or(false),
                 "prepare failed: {id}"
@@ -251,9 +265,6 @@ async fn stock_fixture_exercises_five_mcp_cases_and_write_guards_without_network
             assert!(!result.to_string().contains(KEY));
             match id {
                 "create" => assert_eq!(result["structuredContent"]["request"]["id"], 7001),
-                "state_preflight" => {
-                    assert_eq!(result["structuredContent"]["state"]["updated"], true)
-                }
                 _ => assert_eq!(
                     result["structuredContent"]["correspondence"]["success"],
                     true
@@ -308,8 +319,8 @@ async fn stock_source_fails_closed_on_stale_state_errors_and_invalid_writes() {
     assert!(stale.is_err());
     assert_eq!(
         sends.load(Ordering::SeqCst),
-        1,
-        "stale preflight must not send the update"
+        0,
+        "stock state updates must not contact the source"
     );
     let mut create = CreateRequestPayload {
         title: "Synthetic".into(),
@@ -325,7 +336,7 @@ async fn stock_source_fails_closed_on_stale_state_errors_and_invalid_writes() {
         .to_string();
     assert!(!error.contains(KEY));
     assert!(!error.contains("synthetic private error"));
-    assert_eq!(sends.load(Ordering::SeqCst), 2);
+    assert_eq!(sends.load(Ordering::SeqCst), 1);
     create.tags = Some("unsupported".into());
     assert!(client.stock_create_request(KEY, &create).await.is_err());
     let correspondence = AddCorrespondencePayload {
@@ -385,7 +396,7 @@ async fn stock_source_fails_closed_on_stale_state_errors_and_invalid_writes() {
     std::fs::remove_dir_all(directory).unwrap();
     assert_eq!(
         sends.load(Ordering::SeqCst),
-        2,
+        1,
         "unsupported writes must be rejected before dispatch"
     );
 }
@@ -504,7 +515,7 @@ async fn stock_writes_reject_source_errors_and_never_reveal_the_key() {
 }
 
 #[tokio::test]
-async fn stock_state_preflight_forwards_etag_when_present() {
+async fn stock_state_update_never_relies_on_an_unverified_etag() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let count = Arc::new(AtomicUsize::new(0));
     let sends = count.clone();
@@ -535,10 +546,9 @@ async fn stock_state_preflight_forwards_etag_when_present() {
                 state: "successful".into(),
             },
         )
-        .await
-        .unwrap();
-    assert!(updated.updated);
-    assert_eq!(count.load(Ordering::SeqCst), 2);
+        .await;
+    assert!(updated.is_err());
+    assert_eq!(count.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
@@ -647,4 +657,217 @@ async fn legacy_provider_five_cases_remain_unchanged_without_network() {
         journal.close().await;
         std::fs::remove_dir_all(directory).unwrap();
     }
+}
+
+#[tokio::test]
+async fn attachment_writes_bind_bytes_for_both_profiles() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    for stock in [true, false] {
+        let directory = std::env::temp_dir().join(format!(
+            "fyi-stock-sealed-{}-{}",
+            std::process::id(),
+            next_correlation_id()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("report.txt");
+        std::fs::write(&path, b"approved bytes").unwrap();
+        let sends = Arc::new(AtomicUsize::new(0));
+        let sent = sends.clone();
+        let dispatch_path = path.clone();
+        let identity = fyi_core::agent_runtime::ClientIdentity::default_identity(None).unwrap();
+        let client =
+            SyncClient::with_guardrails("https://source.invalid", &identity, Default::default())
+                .unwrap()
+                .with_sdk_fixture_transport(move |mut request| {
+                    sent.fetch_add(1, Ordering::SeqCst);
+                    let dispatch_path = dispatch_path.clone();
+                    async move {
+                        let url = request.url().clone();
+                        // A later replacement cannot change the already-built multipart body.
+                        std::fs::write(dispatch_path, b"changed bytes!")?;
+                        let body = request.body_mut().take().unwrap();
+                        let bytes =
+                            axum::body::to_bytes(axum::body::Body::new(body), 1024 * 1024).await?;
+                        assert!(bytes
+                            .windows(b"approved bytes".len())
+                            .any(|part| part == b"approved bytes"));
+                        assert!(!bytes
+                            .windows(b"changed bytes!".len())
+                            .any(|part| part == b"changed bytes!"));
+                        let body = if stock {
+                            json!({"url":"https://source.invalid/request/example"})
+                        } else {
+                            json!({"success":true})
+                        };
+                        let response = axum::http::Response::builder()
+                            .status(200)
+                            .body(body.to_string())?;
+                        Ok((response.into(), url))
+                    }
+                });
+        let mut policy = RemoteMcpPolicy::new(vec![instance()]).unwrap();
+        if stock {
+            policy = policy
+                .with_stock_alaveteli(BTreeSet::from(["synthetic".to_string()]))
+                .unwrap();
+        }
+        policy.use_sdk_stock_fixture("synthetic", client, directory.clone());
+        let journal = WriteJournal::open(&directory.join("journal"))
+            .await
+            .unwrap();
+        let gate = RemoteWriteGate::with_journal(journal.clone());
+        let db = DbPool::new_in_memory().await.unwrap();
+        db.run_migrations().await.unwrap();
+        let mut args = json!({"instance_id":"synthetic", "phase":"prepare", "idempotency_key":"changed-file", "request_id":7001, "direction":"response", "body":"Synthetic response", "sent_at":"2026-11-22T00:00:00Z", "attachments":["report.txt"]});
+        let prepared = call(
+            &db,
+            &policy,
+            &gate,
+            "remote_add_correspondence",
+            args.clone(),
+        )
+        .await;
+        assert_eq!(
+            prepared["structuredContent"]["attachment_digests"][0]["sha256"],
+            fyi_core::provenance::sha256_hex(b"approved bytes")
+        );
+        let token = prepared["structuredContent"]["confirmation_token"]
+            .as_str()
+            .unwrap();
+        std::fs::write(&path, b"changed bytes!").unwrap();
+        let commit = json!({"instance_id":"synthetic", "phase":"commit", "idempotency_key":"changed-file", "confirmation_token":token});
+        assert_eq!(
+            call(&db, &policy, &gate, "remote_add_correspondence", commit).await["isError"],
+            true
+        );
+        assert_eq!(sends.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            call(
+                &db,
+                &policy,
+                &gate,
+                "remote_add_correspondence",
+                args.clone()
+            )
+            .await["isError"],
+            true
+        );
+        std::fs::write(&path, b"approved bytes").unwrap();
+        #[cfg(unix)]
+        {
+            args["idempotency_key"] = json!("replaced-by-symlink");
+            let prepared = call(
+                &db,
+                &policy,
+                &gate,
+                "remote_add_correspondence",
+                args.clone(),
+            )
+            .await;
+            let token = prepared["structuredContent"]["confirmation_token"]
+                .as_str()
+                .unwrap();
+            let outside = directory.with_extension("outside-fixture.txt");
+            std::fs::write(&outside, b"fictional outside bytes").unwrap();
+            std::fs::remove_file(&path).unwrap();
+            std::os::unix::fs::symlink(&outside, &path).unwrap();
+            let commit = json!({"instance_id":"synthetic", "phase":"commit", "idempotency_key":"replaced-by-symlink", "confirmation_token":token});
+            assert_eq!(
+                call(&db, &policy, &gate, "remote_add_correspondence", commit).await["isError"],
+                true
+            );
+            assert_eq!(sends.load(Ordering::SeqCst), 0);
+            std::fs::remove_file(&path).unwrap();
+            std::fs::remove_file(outside).unwrap();
+            std::fs::write(&path, b"approved bytes").unwrap();
+        }
+        args["idempotency_key"] = json!("unchanged-file");
+        let prepared = call(&db, &policy, &gate, "remote_add_correspondence", args).await;
+        let token = prepared["structuredContent"]["confirmation_token"]
+            .as_str()
+            .unwrap();
+        let commit = json!({"instance_id":"synthetic", "phase":"commit", "idempotency_key":"unchanged-file", "confirmation_token":token});
+        let result = call(&db, &policy, &gate, "remote_add_correspondence", commit).await;
+        assert!(!result["isError"].as_bool().unwrap_or(false));
+        assert_eq!(sends.load(Ordering::SeqCst), 1);
+        journal.close().await;
+        let journal_bytes =
+            std::fs::read(directory.join("journal/remote-write-v1.sqlite3")).unwrap();
+        let digest = fyi_core::provenance::sha256_hex(b"approved bytes");
+        for private in ["approved bytes", "report.txt", digest.as_str()] {
+            assert!(!journal_bytes
+                .windows(private.len())
+                .any(|bytes| bytes == private.as_bytes()));
+        }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn stock_state_changes_fail_closed_before_any_source_request() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let sends = Arc::new(AtomicUsize::new(0));
+    let count = sends.clone();
+    let identity = fyi_core::agent_runtime::ClientIdentity::default_identity(None).unwrap();
+    let client =
+        SyncClient::with_guardrails("https://source.invalid", &identity, Default::default())
+            .unwrap()
+            .with_sdk_fixture_transport(move |request| {
+                count.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    let url = request.url().clone();
+                    let response = axum::http::Response::builder().status(200).body("{}")?;
+                    Ok((response.into(), url))
+                }
+            });
+    assert!(client
+        .stock_update_state_if_current(
+            KEY,
+            7001,
+            "waiting_response",
+            &UpdateRequestStatePayload {
+                state: "successful".into()
+            }
+        )
+        .await
+        .is_err());
+    let payload = AddCorrespondencePayload {
+        direction: CorrespondenceDirection::Response,
+        body: "Synthetic".into(),
+        sent_at: "2026-11-22T00:00:00Z".into(),
+        state: Some("successful".into()),
+    };
+    assert!(client
+        .stock_add_correspondence(KEY, 7001, &payload, &[] as &[PathBuf])
+        .await
+        .is_err());
+    assert_eq!(sends.load(Ordering::SeqCst), 0);
+
+    let directory = std::env::temp_dir().join(format!(
+        "fyi-stock-state-{}-{}",
+        std::process::id(),
+        next_correlation_id()
+    ));
+    std::fs::create_dir(&directory).unwrap();
+    let mut policy = RemoteMcpPolicy::new(vec![instance()])
+        .unwrap()
+        .with_stock_alaveteli(BTreeSet::from(["synthetic".to_string()]))
+        .unwrap();
+    policy.use_sdk_stock_fixture("synthetic", client, directory.clone());
+    let gate = RemoteWriteGate::default();
+    let db = DbPool::new_in_memory().await.unwrap();
+    db.run_migrations().await.unwrap();
+    let update = json!({"instance_id":"synthetic", "phase":"prepare", "idempotency_key":"state-change", "request_id":7001, "expected_current_state":"waiting_response", "state":"successful"});
+    assert_eq!(
+        call(&db, &policy, &gate, "remote_update_state", update).await["isError"],
+        true
+    );
+    let response = json!({"instance_id":"synthetic", "phase":"prepare", "idempotency_key":"state-in-response", "request_id":7001, "direction":"response", "body":"Synthetic", "sent_at":"2026-11-22T00:00:00Z", "state":"successful"});
+    assert_eq!(
+        call(&db, &policy, &gate, "remote_add_correspondence", response).await["isError"],
+        true
+    );
+    assert_eq!(sends.load(Ordering::SeqCst), 0);
+    std::fs::remove_dir_all(directory).unwrap();
 }

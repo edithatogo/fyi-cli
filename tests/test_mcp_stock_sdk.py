@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -118,7 +119,7 @@ def test_stock_fixture_through_official_sdk(
                 elif case_id.startswith("correspondence"):
                     tool = "remote_add_correspondence"
                     args = json.loads(case["exchanges"][0]["request_parts"]["correspondence_json"])
-                    args.update(request_id=7001, state="successful")
+                    args.update(request_id=7001)
                     if case_id == "correspondence_multipart":
                         args["attachments"] = ["report.txt"]
                     result_field = "correspondence"
@@ -132,12 +133,31 @@ def test_stock_fixture_through_official_sdk(
                     result_field = "state"
                 args.update(instance_id="synthetic", phase="prepare", idempotency_key="sdk-fixture")
                 prepared = await session.call_tool(tool, args)
+                if case_id == "state_preflight":
+                    assert prepared.isError
+                    return
                 assert not prepared.isError
+                if case_id == "correspondence_multipart":
+                    content = b"Synthetic attachment"
+                    assert prepared.structuredContent["attachment_digests"] == [
+                        {"bytes": len(content), "sha256": hashlib.sha256(content).hexdigest()},
+                    ]
+                    (tmp_path / "report.txt").write_bytes(b"Changed attachment!")
+                    denied = await session.call_tool(tool, {
+                        "instance_id": "synthetic", "phase": "commit",
+                        "idempotency_key": "sdk-fixture",
+                        "confirmation_token": prepared.structuredContent["confirmation_token"],
+                    })
+                    assert denied.isError
+                    (tmp_path / "report.txt").write_bytes(content)
+                    args["idempotency_key"] = "sdk-fixture-unchanged"
+                    prepared = await session.call_tool(tool, args)
+                    assert not prepared.isError
                 token = prepared.structuredContent["confirmation_token"]
                 commit = {
                     "instance_id": "synthetic",
                     "phase": "commit",
-                    "idempotency_key": "sdk-fixture",
+                    "idempotency_key": args["idempotency_key"],
                     "confirmation_token": token,
                 }
                 result = await session.call_tool(tool, commit)
