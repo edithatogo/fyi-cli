@@ -19,8 +19,9 @@ fyi-cli verify-acquisition-receipt evidence/attachment-receipt.json \
   --wacz evidence/attachment.wacz --archive-link evidence/attachment-link.json
 ```
 
-Request JSON paths have the form `/request/<id-or-slug>.json`, and request-page
-paths have the form `/request/<slug>`. Attachment paths must be
+Request JSON paths have the form `/request/<url-title>.json`, and request-page
+paths have the form `/request/<url-title>`. In stock Alaveteli a numeric URL
+title is still a title, not a database request ID. Attachment paths must be
 under `/request/…/attach/…` or `/attachments/`; HTML attachment conversions
 are excluded. Only the attachment query `cookie_passthrough=1` is accepted,
 and query values are redacted in the receipt and WARC target URL. Paths must be
