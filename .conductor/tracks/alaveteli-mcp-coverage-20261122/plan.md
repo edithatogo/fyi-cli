@@ -129,8 +129,11 @@ keep the phase open.
 
 ## Phase 5 — Archive integration and cutover
 
-- [ ] Task: Complete source-adapter #310 receipt coverage, #311 CDX discovery,
+- [~] Task: Complete source-adapter #310 receipt coverage, #311 CDX discovery,
   #312 replay and WARC/WACZ evidence including response and attachment bytes.
+  A fictional authority response and single API pull now have receipt-to-WACZ
+  coverage; full capture, attachment, feed and push coverage remain open.
+  [Source and archive evidence](../source-adapter-boundary-20260812/archive-acceptance-20261123.md)
 - [ ] Task: Pin a qualified release in `fyi-archive`, replace remaining direct
   source transports, and run the existing static and behavioral boundary checks.
 - [ ] Task: Compare old/new offline outputs and NZ shadow queues, captures,

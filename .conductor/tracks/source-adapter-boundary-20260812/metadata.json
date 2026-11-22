@@ -51,5 +51,12 @@
       "local_rollback_verified": true,
       "comparison_sha256": "02da29b6e9e00572da913142f7345e76858aa68abe72cdad21de4fec38206f12"
     }
+  },
+  "offline_source_handoff_20261123": {
+    "scope": "one_fictional_authority_response_and_package_compatibility",
+    "fyi_cli_commit": "f519f83ac04b7b7aebb62b23f057970904b9e03c",
+    "fyi_archive_commit": "3aa848ba2872064f604122e59e3de8beda047057",
+    "package_id": "dcc8e6645c20eebf868c7fd4088dd2ed2840bedb09f006780a6f67e894186fc3",
+    "evidence": "archive-acceptance-20261123.md"
   }
 }

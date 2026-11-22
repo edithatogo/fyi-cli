@@ -173,6 +173,14 @@ Both runs used the same fixture with network access denied.
 
 `archive_cutover_allowed=false`. The following gates remain open.
 
+- [x] Retain source evidence as ordinary checksummed archive-package files,
+  then independently verify the packaged receipt-to-WACZ linkage offline.
+  Preserve the existing package contract when no evidence files are supplied.
+  Local source checkpoint `f519f83`; local archive checkpoint `3aa848b`.
+- [x] Compare old and new package builders on the same offline input and verify
+  that the old reader accepts a new evidence-bearing revision while the prior
+  revision remains unchanged. This is package compatibility, not a source
+  cutover or NZ shadow rollback rehearsal. [Evidence](archive-acceptance-20261123.md)
 - [ ] Complete #310 receipt coverage for all active source commands, including
   feed and push paths and retained legacy entrypoints. Verify production
   response, redirect and attachment evidence through WARC/WACZ capture and
