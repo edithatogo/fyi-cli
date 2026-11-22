@@ -31,6 +31,11 @@ struct RequestObservation {
     raw: Vec<u8>,
     result: Vec<u8>,
     receipt: Value,
+    url: Url,
+    status: u16,
+    headers: Vec<(String, Vec<u8>)>,
+    version: reqwest::Version,
+    retrieved_at: String,
 }
 
 pub(super) fn capture_http(identity: &crate::agent_runtime::ClientIdentity) -> Result<Client> {
@@ -111,6 +116,19 @@ impl RequestEvidenceClient {
         .await
     }
 
+    /// Fetch a public request and archive its observed response with its receipt.
+    pub async fn fetch_with_archive(
+        &self,
+        request_id: i64,
+        paths: &SyncPullEvidencePaths<'_>,
+        archive: &crate::source_archive::SourceArchivePaths<'_>,
+    ) -> Result<AlaveteliRequest> {
+        self.fetch_profile_using_archive(request_id, None, paths, Some(archive), |request| {
+            self.client.execute_guarded_request(request)
+        })
+        .await
+    }
+
     /// Fetch a pinned upstream authority request and publish private evidence.
     ///
     /// The authority key is used only for the exchange. The raw response can
@@ -124,6 +142,24 @@ impl RequestEvidenceClient {
         self.fetch_authority_using(request_id, authority_key, paths, |request| {
             self.client.execute_guarded_request(request)
         })
+        .await
+    }
+
+    /// Fetch and privately archive a pinned upstream authority response.
+    pub async fn fetch_upstream_authority_request_with_archive(
+        &self,
+        request_id: i64,
+        authority_key: &str,
+        paths: &SyncPullEvidencePaths<'_>,
+        archive: &crate::source_archive::SourceArchivePaths<'_>,
+    ) -> Result<AlaveteliRequest> {
+        self.fetch_profile_using_archive(
+            request_id,
+            Some(authority_key),
+            paths,
+            Some(archive),
+            |request| self.client.execute_guarded_request(request),
+        )
         .await
     }
 
@@ -167,6 +203,22 @@ impl RequestEvidenceClient {
         F: FnOnce(reqwest::Request) -> Fut,
         Fut: Future<Output = Result<(reqwest::Response, Url)>>,
     {
+        self.fetch_profile_using_archive(request_id, authority_key, paths, None, execute)
+            .await
+    }
+
+    async fn fetch_profile_using_archive<F, Fut>(
+        &self,
+        request_id: i64,
+        authority_key: Option<&str>,
+        paths: &SyncPullEvidencePaths<'_>,
+        archive: Option<&crate::source_archive::SourceArchivePaths<'_>>,
+        execute: F,
+    ) -> Result<AlaveteliRequest>
+    where
+        F: FnOnce(reqwest::Request) -> Fut,
+        Fut: Future<Output = Result<(reqwest::Response, Url)>>,
+    {
         ensure!(request_id > 0, "request ID must be positive");
         if let Some(key) = authority_key {
             super::read_contract::upstream_authority_request_url(
@@ -176,9 +228,38 @@ impl RequestEvidenceClient {
             )?;
         }
         preflight_sync_pull_evidence(paths, None)?;
+        if let Some(archive) = archive {
+            crate::source_archive::preflight_source_archive(
+                archive,
+                &[paths.raw, paths.result, paths.receipt],
+            )?;
+        }
         let observed = self
             .observe_profile_using(request_id, authority_key, execute)
             .await?;
+        if let (Some(key), Some(_)) = (authority_key, archive) {
+            let url = super::read_contract::upstream_authority_request_url(
+                &self.client.base_url,
+                request_id,
+                key,
+            )?;
+            let encoded_key = url
+                .query()
+                .and_then(|query| query.strip_prefix("k="))
+                .unwrap_or("");
+            let contains = |value: &[u8], needle: &[u8]| {
+                !needle.is_empty()
+                    && value
+                        .windows(needle.len())
+                        .any(|part| part.eq_ignore_ascii_case(needle))
+            };
+            ensure!(
+                observed.headers.iter().all(|(_, value)| {
+                    !contains(value, key.as_bytes()) && !contains(value, encoded_key.as_bytes())
+                }),
+                "source response headers contain authority key material; no evidence was published"
+            );
+        }
         // A source wait must not let a replaced parent redirect evidence into
         // another directory. These checks and no-clobber publication assume
         // trusted operator directories; they are not directory-handle race protection.
@@ -189,6 +270,23 @@ impl RequestEvidenceClient {
         write_evidence_bytes_atomic(paths.result, &observed.result)
             .context("request result could not be saved; no receipt was published")?;
         write_receipt_atomic(paths.receipt, &observed.receipt)?;
+        if let Some(archive) = archive {
+            let captured_at = crate::time_util::parse_strict_rfc3339_utc(&observed.retrieved_at)
+                .map_err(|error| anyhow!("invalid observed capture time: {error}"))?;
+            crate::source_archive::write_source_archive(
+                &observed.receipt,
+                &crate::archive_format::HttpResource {
+                    kind: "source-response",
+                    url: &observed.url,
+                    status: observed.status,
+                    headers: &observed.headers,
+                    payload: &observed.raw,
+                    captured_at,
+                    http_version: observed.version,
+                },
+                archive,
+            )?;
+        }
         observed.outcome
     }
 
@@ -322,6 +420,13 @@ impl RequestEvidenceClient {
             safe_url.set_query(Some("REDACTED"));
         }
         safe_url.set_fragment(None);
+        let headers = response
+            .headers
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.as_bytes().to_vec()))
+            .collect();
+        let version = response.version;
+        let retrieved_at = response.retrieved_at;
         let raw = response.body;
         let limiter = self.client.shared_pacing.as_ref();
         let adapter_id = if authority_key.is_some() {
@@ -354,6 +459,11 @@ impl RequestEvidenceClient {
             raw,
             result,
             receipt,
+            url: safe_url,
+            status: status.as_u16(),
+            headers,
+            version,
+            retrieved_at,
         })
     }
 }
@@ -460,6 +570,108 @@ mod tests {
             fs::read(&harness.result).unwrap(),
             canonical_json_bytes(&serde_json::to_value(request).unwrap()).unwrap()
         );
+    }
+
+    #[tokio::test]
+    async fn request_archive_binds_success_and_redirect_responses_to_saved_receipts() {
+        for (status, body) in [(200, VALID), (302, b"fictional redirect".as_slice())] {
+            let harness = Harness::new();
+            let wacz = harness._temp.path().join("capture.wacz");
+            let link = harness._temp.path().join("link.json");
+            let archive = crate::source_archive::SourceArchivePaths {
+                wacz: &wacz,
+                link: &link,
+            };
+            let result = client()
+                .await
+                .fetch_profile_using_archive(
+                    42,
+                    None,
+                    &harness.paths(),
+                    Some(&archive),
+                    |request| async move { response(request, status, body, Some("identity")) },
+                )
+                .await;
+            assert_eq!(result.is_ok(), status == 200);
+            assert_eq!(fs::read(&harness.raw).unwrap(), body);
+            let receipt = harness.verified_receipt();
+            crate::source_archive::verify_source_archive(&receipt, &wacz, &link).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                assert_eq!(
+                    fs::metadata(&wacz).unwrap().permissions().mode() & 0o777,
+                    0o600
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn request_archive_rejects_existing_output_before_source_contact() {
+        let harness = Harness::new();
+        let wacz = harness._temp.path().join("capture.wacz");
+        let link = harness._temp.path().join("link.json");
+        fs::write(&wacz, b"existing").unwrap();
+        let calls = AtomicUsize::new(0);
+        let result = client()
+            .await
+            .fetch_profile_using_archive(
+                42,
+                None,
+                &harness.paths(),
+                Some(&crate::source_archive::SourceArchivePaths {
+                    wacz: &wacz,
+                    link: &link,
+                }),
+                |request| {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    async move { response(request, 200, VALID, Some("identity")) }
+                },
+            )
+            .await;
+        assert!(result.is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(fs::read(wacz).unwrap(), b"existing");
+        harness.assert_absent();
+    }
+
+    #[tokio::test]
+    async fn authority_archive_rejects_a_key_echoed_in_response_headers() {
+        for (key, echoed) in [
+            ("fictional-key", "fictional-key"),
+            ("fictional+key", "fictional%2Bkey"),
+        ] {
+            let harness = Harness::new();
+            let wacz = harness._temp.path().join("capture.wacz");
+            let link = harness._temp.path().join("link.json");
+            let archive = crate::source_archive::SourceArchivePaths {
+                wacz: &wacz,
+                link: &link,
+            };
+            let result = client()
+                .await
+                .fetch_profile_using_archive(
+                    42,
+                    Some(key),
+                    &harness.paths(),
+                    Some(&archive),
+                    |request| async move {
+                        let url = request.url().clone();
+                        let reply = http::Response::builder()
+                            .status(200)
+                            .header("etag", echoed)
+                            .body(reqwest::Body::from(
+                                br#"{"id":42,"title":"Synthetic","request_text":"body"}"#.to_vec(),
+                            ))?;
+                        Ok((reply.into(), url))
+                    },
+                )
+                .await;
+            assert!(result.is_err());
+            harness.assert_absent();
+            assert!(!wacz.exists() && !link.exists());
+        }
     }
 
     #[tokio::test]

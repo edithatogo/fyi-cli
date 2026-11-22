@@ -2638,6 +2638,8 @@ mod tests {
                 assert_eq!(url.path(), "/api/v2/request.json");
                 assert!(url.query().is_some());
                 Ok(pull_evidence::SyncPullResponse {
+                    version: reqwest::Version::HTTP_11,
+                    captured_at: time::OffsetDateTime::now_utc(),
                     status: StatusCode::OK,
                     url,
                     headers: header::HeaderMap::new(),
@@ -2691,6 +2693,8 @@ mod tests {
         assert!(client
             .pull_using(&db, &paths, |url| async move {
                 Ok(pull_evidence::SyncPullResponse {
+                    version: reqwest::Version::HTTP_11,
+                    captured_at: time::OffsetDateTime::now_utc(),
                     status: StatusCode::SERVICE_UNAVAILABLE,
                     url,
                     headers: header::HeaderMap::new(),
@@ -2741,6 +2745,8 @@ mod tests {
                     let mut headers = header::HeaderMap::new();
                     headers.insert(header::LOCATION, "/unapproved".parse().unwrap());
                     Ok(pull_evidence::SyncPullResponse {
+                        version: reqwest::Version::HTTP_11,
+                        captured_at: time::OffsetDateTime::now_utc(),
                         status: StatusCode::FOUND,
                         url,
                         headers,
@@ -2800,6 +2806,8 @@ mod tests {
         let wrong_url = client
             .pull_using(&db, &paths, |_| async {
                 Ok(pull_evidence::SyncPullResponse {
+                    version: reqwest::Version::HTTP_11,
+                    captured_at: time::OffsetDateTime::now_utc(),
                     status: StatusCode::OK,
                     url: Url::parse("https://other.example.test/api/v2/request.json").unwrap(),
                     headers: header::HeaderMap::new(),
@@ -2811,6 +2819,8 @@ mod tests {
         let oversized = client
             .pull_using(&db, &paths, |url| async move {
                 Ok(pull_evidence::SyncPullResponse {
+                    version: reqwest::Version::HTTP_11,
+                    captured_at: time::OffsetDateTime::now_utc(),
                     status: StatusCode::OK,
                     url,
                     headers: header::HeaderMap::new(),

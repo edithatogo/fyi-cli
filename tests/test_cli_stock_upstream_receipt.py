@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import os
@@ -9,6 +10,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 from urllib.parse import parse_qs, quote, quote_plus, urlsplit
 
@@ -112,7 +114,15 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _verify(verifier: str, receipt: Path, raw: Path, result: Path) -> subprocess.CompletedProcess:
+def _verify(
+    verifier: str,
+    receipt: Path,
+    raw: Path,
+    result: Path,
+    wacz: Path | None = None,
+    link: Path | None = None,
+) -> subprocess.CompletedProcess:
+    archive_args = [] if wacz is None else ["--wacz", str(wacz), "--archive-link", str(link)]
     return subprocess.run(  # noqa: S603 - selected CLI binary and fixed verification arguments
         [
             verifier,
@@ -122,6 +132,7 @@ def _verify(verifier: str, receipt: Path, raw: Path, result: Path) -> subprocess
             str(raw),
             "--result-file",
             str(result),
+            *archive_args,
         ],
         capture_output=True,
         text=True,
@@ -138,6 +149,7 @@ def exercise() -> None:
     raw, result, receipt = (
         evidence / name for name in ("response.raw", "result.json", "receipt.json")
     )
+    wacz, link = evidence / "capture.wacz", evidence / "archive-link.json"
     cli_env = dict(os.environ, FYI_ALAVETELI_AUTHORITY_KEY=KEY)
     app = Path(os.environ["FYI_MCP_STOCK_UPSTREAM_ROOT"])
     bundle = os.environ["FYI_MCP_STOCK_BUNDLE"]
@@ -164,6 +176,10 @@ def exercise() -> None:
                 str(result),
                 "--receipt",
                 str(receipt),
+                "--wacz",
+                str(wacz),
+                "--archive-link",
+                str(link),
             ],
             cwd=ROOT,
             env=cli_env,
@@ -248,15 +264,22 @@ def exercise() -> None:
         + "\n"
     ).encode()
     assert receipt_digest == _sha(canonical)
-    for path in (raw, result, receipt):
+    for path in (raw, result, receipt, wacz, link):
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
         contents = path.read_bytes().lower()
         for secret in (KEY, quote(KEY, safe=""), quote_plus(KEY)):
             assert secret.encode().lower() not in contents
     verifier = os.environ["FYI_CLI_VERIFY_BINARY"]
-    verified = _verify(verifier, receipt, raw, result)
+    verified = _verify(verifier, receipt, raw, result, wacz, link)
     assert verified.returncode == 0
     assert "Acquisition receipt verified" in verified.stdout
+    with zipfile.ZipFile(wacz) as archive:
+        warc = gzip.decompress(archive.read("archive/data.warc.gz"))
+    _, http_response = warc.split(b"\r\n\r\n", 1)
+    _, body_and_terminator = http_response.split(b"\r\n\r\n", 1)
+    assert body_and_terminator == raw_bytes + b"\r\n\r\n"
+    assert KEY.encode() not in warc
+    assert json.loads(link.read_bytes())["receipt_sha256"] == receipt_digest
     bad_raw = evidence / "tampered.raw"
     bad_result = evidence / "tampered-result.json"
     bad_receipt = evidence / "tampered-receipt.json"
@@ -269,6 +292,12 @@ def exercise() -> None:
     assert _verify(verifier, receipt, bad_raw, result).returncode != 0
     assert _verify(verifier, receipt, raw, bad_result).returncode != 0
     assert _verify(verifier, bad_receipt, raw, result).returncode != 0
+    bad_link = evidence / "tampered-link.json"
+    tampered_link = json.loads(link.read_bytes())
+    tampered_link["record_id"] = "<urn:uuid:00000000-0000-0000-0000-000000000000>"
+    bad_link.write_text(json.dumps(tampered_link), encoding="utf-8")
+    bad_link.chmod(0o600)
+    assert _verify(verifier, receipt, raw, result, wacz, bad_link).returncode != 0
     rejected_dir = evidence / "rejected-key"
     rejected_dir.mkdir(mode=0o700)
     other_key = "fictional-nonfixture-key"
@@ -312,7 +341,10 @@ def exercise() -> None:
         "receipt_file_sha256": _sha(receipt_bytes),
         "source_exact_bytes": True,
         "cli_verifier": "passed",
-        "tamper_rejections": 3,
+        "wacz_sha256": _sha(wacz.read_bytes()),
+        "archive_link_sha256": _sha(link.read_bytes()),
+        "warc_entity_matches_raw_response": True,
+        "tamper_rejections": 4,
         "nonfixture_key_rejected_without_output": True,
         "network": "denied except private PostgreSQL and Redis Unix sockets",
     }

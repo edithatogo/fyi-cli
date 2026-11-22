@@ -169,3 +169,40 @@ fn valid_fresh_paths_reach_source_validation_without_database_creation() {
     assert!(!workspace.0.join("pacing.db").exists());
     assert!(!raw.exists() && !result.exists() && !receipt.exists());
 }
+
+#[test]
+fn fetch_archive_rejects_existing_and_database_sidecar_paths_before_io() {
+    let workspace = Workspace::new();
+    let wacz = workspace.0.join("capture.wacz");
+    fs::write(&wacz, b"existing").unwrap();
+    for (archive, link) in [
+        (wacz.clone(), workspace.0.join("link.json")),
+        (
+            workspace.0.join("new.wacz"),
+            workspace.0.join("pacing.db-wal"),
+        ),
+        (
+            workspace.0.join("pacing.db-wal/nested.wacz"),
+            workspace.0.join("new-link.json"),
+        ),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_fyi-cli"))
+            .args(["fetch-request-page", "42", "--base-url", "not a URL"])
+            .arg("--shared-rate-limit-db")
+            .arg(workspace.0.join("pacing.db"))
+            .arg("--raw-file")
+            .arg(workspace.0.join("response.raw"))
+            .arg("--result-file")
+            .arg(workspace.0.join("result.json"))
+            .arg("--receipt")
+            .arg(workspace.0.join("receipt.json"))
+            .arg("--wacz")
+            .arg(archive)
+            .arg("--archive-link")
+            .arg(link)
+            .output()
+            .unwrap();
+        workspace.assert_preflight_error(&output, "Invalid archive evidence paths");
+        assert_eq!(fs::read(&wacz).unwrap(), b"existing");
+    }
+}

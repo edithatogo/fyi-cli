@@ -22,6 +22,14 @@ projection; the stored incremental boundary is represented by a digest. Use
 `fyi-cli verify-acquisition-receipt <receipt> --raw-file <response>
 --result-file <result>` to check both files offline.
 
+For this single API response, add `--wacz <capture.wacz> --archive-link <link>`
+to the pull and to the offline verifier. The WACZ preserves the observed entity
+bytes and permitted response headers; the link binds its indexed record to the
+receipt. Fresh output paths must not overlap the database, its sidecars or the
+other evidence paths. Receipt, WACZ and link publication are not a transaction;
+inspect retained files and database state after an error. The WARC reconstructs
+HTTP framing and does not retain `Location`, so it is not a redirect-chain proof.
+
 A complete HTTP error, redirect or parse/application failure produces a failed
 receipt when the evidence can be published. An incomplete exchange cannot be
 represented honestly by receipt v1 and produces no receipt. A filesystem error

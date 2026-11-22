@@ -110,6 +110,31 @@ fn receipt_pull_rejects_feed_and_database_alias_before_database_io() {
 }
 
 #[test]
+fn archive_pull_rejects_a_database_sidecar_before_database_io() {
+    let workspace = Workspace::new();
+    let db = workspace.0.join("sync.db");
+    let output = Command::new(env!("CARGO_BIN_EXE_fyi-cli"))
+        .args(["sync", "pull", "--base-url", "not a URL", "--db"])
+        .arg(&db)
+        .arg("--receipt")
+        .arg(workspace.0.join("receipt.json"))
+        .arg("--raw-file")
+        .arg(workspace.0.join("response.raw"))
+        .arg("--result-file")
+        .arg(workspace.0.join("result.json"))
+        .arg("--wacz")
+        .arg(workspace.0.join("capture.wacz"))
+        .arg("--archive-link")
+        .arg(workspace.0.join("sync.db-wal"))
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("archive paths overlap"));
+    assert!(!db.exists());
+    assert!(!workspace.0.join("capture.wacz").exists());
+}
+
+#[test]
 fn json_output_reports_the_gate_without_creating_a_database() {
     let workspace = Workspace::new();
     let database = workspace.0.join("sync.db");

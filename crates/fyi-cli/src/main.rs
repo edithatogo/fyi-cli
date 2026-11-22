@@ -244,6 +244,12 @@ pub enum Commands {
         /// Optional original HTTP response bytes; requires receipt and result-file.
         #[arg(long)]
         raw_file: Option<String>,
+        /// Fresh WACZ containing the observed response (which may be private).
+        #[arg(long, requires_all = ["archive_link", "receipt"])]
+        wacz: Option<String>,
+        /// Fresh receipt-to-WACZ linkage file.
+        #[arg(long, requires = "wacz")]
+        archive_link: Option<String>,
         /// Coordinate with other clients using this shared SQLite pacing database.
         #[arg(long)]
         shared_rate_limit_db: Option<String>,
@@ -594,6 +600,11 @@ pub enum SyncCommand {
         raw_file: Option<String>,
         #[arg(long)]
         result_file: Option<String>,
+        /// Fresh WACZ containing the observed API response.
+        #[arg(long, requires_all = ["archive_link", "receipt"])]
+        wacz: Option<String>,
+        #[arg(long, requires = "wacz")]
+        archive_link: Option<String>,
     },
     #[command(about = "Push dirty local requests to FYI")]
     Push {
@@ -850,6 +861,8 @@ fn run_cli(
             receipt,
             result_file,
             raw_file,
+            wacz,
+            archive_link,
             shared_rate_limit_db,
             rate_limit_name,
             minimum_interval_seconds,
@@ -925,6 +938,17 @@ fn run_cli(
                     eprintln!("Invalid acquisition evidence paths: {error}");
                     std::process::exit(2);
                 }
+                if let (Some(wacz), Some(link)) = (wacz.as_deref(), archive_link.as_deref()) {
+                    if let Err(error) = preflight_archive_paths(
+                        wacz,
+                        link,
+                        &evidence_paths,
+                        shared_rate_limit_db.as_deref(),
+                    ) {
+                        eprintln!("Invalid archive evidence paths: {error}");
+                        std::process::exit(2);
+                    }
+                }
             }
             let result = (|| -> Result<(), Box<dyn std::error::Error>> {
                 let runtime = Runtime::new()?;
@@ -952,14 +976,40 @@ fn run_cli(
                         result: Path::new(result),
                         receipt: Path::new(receipt),
                     };
-                    if let Some(key) = authority_key.as_deref() {
-                        runtime.block_on(client.fetch_upstream_authority_request(
+                    let archive = match (wacz.as_deref(), archive_link.as_deref()) {
+                        (Some(wacz), Some(link)) => {
+                            Some(fyi_core::source_archive::SourceArchivePaths {
+                                wacz: Path::new(wacz),
+                                link: Path::new(link),
+                            })
+                        }
+                        (None, None) => None,
+                        _ => return Err("WACZ and archive link must be supplied together".into()),
+                    };
+                    match (authority_key.as_deref(), archive.as_ref()) {
+                        (Some(key), Some(archive)) => runtime.block_on(
+                            client.fetch_upstream_authority_request_with_archive(
+                                i64::from(*request_id),
+                                key,
+                                &paths,
+                                archive,
+                            ),
+                        )?,
+                        (Some(key), None) => {
+                            runtime.block_on(client.fetch_upstream_authority_request(
+                                i64::from(*request_id),
+                                key,
+                                &paths,
+                            ))?
+                        }
+                        (None, Some(archive)) => runtime.block_on(client.fetch_with_archive(
                             i64::from(*request_id),
-                            key,
                             &paths,
-                        ))?
-                    } else {
-                        runtime.block_on(client.fetch(i64::from(*request_id), &paths))?
+                            archive,
+                        ))?,
+                        (None, None) => {
+                            runtime.block_on(client.fetch(i64::from(*request_id), &paths))?
+                        }
                     }
                 } else {
                     runtime
@@ -1348,6 +1398,37 @@ fn handle_mfa_command(command: &MfaCommand) -> Result<(), Box<dyn std::error::Er
     Ok(())
 }
 
+fn preflight_archive_paths(
+    wacz: &str,
+    link: &str,
+    paths: &fyi_core::sync::SyncPullEvidencePaths<'_>,
+    database: Option<&str>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let archive = fyi_core::source_archive::SourceArchivePaths {
+        wacz: Path::new(wacz),
+        link: Path::new(link),
+    };
+    let mut protected = vec![paths.raw, paths.result, paths.receipt];
+    let sidecars: Vec<std::path::PathBuf> = database
+        .map(|db| {
+            ["-wal", "-shm", "-journal"]
+                .into_iter()
+                .map(|suffix| {
+                    let mut path = std::ffi::OsString::from(db);
+                    path.push(suffix);
+                    std::path::PathBuf::from(path)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(db) = database {
+        protected.push(Path::new(db));
+    }
+    protected.extend(sidecars.iter().map(std::path::PathBuf::as_path));
+    fyi_core::source_archive::preflight_source_archive(&archive, &protected)?;
+    Ok(())
+}
+
 fn handle_sync_command(
     command: &SyncCommand,
     output_format: OutputFormat,
@@ -1364,6 +1445,8 @@ fn handle_sync_command(
             result_file,
             feed_url,
             db,
+            wacz,
+            archive_link,
             ..
         } => {
             let count = [receipt, raw_file, result_file]
@@ -1386,6 +1469,9 @@ fn handle_sync_command(
                     receipt: Path::new(receipt),
                 };
                 fyi_core::sync::preflight_sync_pull_evidence(&paths, Some(Path::new(db)))?;
+                if let (Some(wacz), Some(link)) = (wacz, archive_link) {
+                    preflight_archive_paths(wacz, link, &paths, Some(db))?;
+                }
             }
         }
         _ => {}
@@ -1417,6 +1503,8 @@ fn handle_sync_command(
             receipt,
             raw_file,
             result_file,
+            wacz,
+            archive_link,
         } => runtime.block_on(async {
             let evidence_client = if receipt.is_some() {
                 Some(fyi_core::sync::SyncPullEvidenceClient::new(base_url)?)
@@ -1439,7 +1527,18 @@ fn handle_sync_command(
                 let paths = fyi_core::sync::SyncPullEvidencePaths {
                     raw: Path::new(raw), result: Path::new(result), receipt: Path::new(receipt),
                 };
-                let report = client.pull(&pool, &paths).await.map_err(|_| {
+                let archive = match (wacz.as_deref(), archive_link.as_deref()) {
+                    (Some(wacz), Some(link)) => Some(fyi_core::source_archive::SourceArchivePaths {
+                        wacz: Path::new(wacz), link: Path::new(link),
+                    }),
+                    (None, None) => None,
+                    _ => return Err("WACZ and archive link must be supplied together".into()),
+                };
+                let outcome = match archive.as_ref() {
+                    Some(archive) => client.pull_with_archive(&pool, &paths, archive).await,
+                    None => client.pull(&pool, &paths).await,
+                };
+                let report = outcome.map_err(|_| {
                     "sync pull failed; database may be partially updated; inspect any saved evidence"
                 })?;
                 print_pull_reports(&[report], &config, output_format)?;
@@ -1867,6 +1966,8 @@ mod tests {
                     receipt: None,
                     raw_file: None,
                     result_file: None,
+                    wacz: None,
+                    archive_link: None,
                 }
             }
         );
@@ -1921,6 +2022,8 @@ mod tests {
                     receipt: Some("evidence/pull-receipt.json".to_string()),
                     raw_file: None,
                     result_file: None,
+                    wacz: None,
+                    archive_link: None,
                 }
             }
         );

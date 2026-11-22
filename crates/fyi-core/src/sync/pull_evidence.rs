@@ -120,6 +120,8 @@ pub(super) struct SyncPullResponse {
     pub(super) url: Url,
     pub(super) headers: header::HeaderMap,
     pub(super) body: Vec<u8>,
+    pub(super) version: reqwest::Version,
+    pub(super) captured_at: time::OffsetDateTime,
 }
 
 fn capture_http(identity: &crate::agent_runtime::ClientIdentity) -> Result<Client> {
@@ -171,27 +173,42 @@ impl SyncPullEvidenceClient {
     /// response, never a completed receipt. Parsed rate-limit signals are recorded
     /// separately from retries; this client does not retry or claim observed waits.
     pub async fn pull(&self, db: &DbPool, paths: &SyncPullEvidencePaths<'_>) -> Result<PullReport> {
-        self.pull_using(db, paths, |url| async move {
-            let response = self
-                .client
-                .send_guarded_with_limits(
-                    self.client
-                        .http
-                        .get(url)
-                        .header(header::ACCEPT_ENCODING, "identity"),
-                    Some(MAX_RESPONSE_BYTES),
-                    false,
-                    "sync_pull_evidence",
-                )
-                .await?;
-            Ok(SyncPullResponse {
-                status: response.source_status,
-                url: response.final_url,
-                headers: response.headers,
-                body: response.body,
-            })
+        self.pull_using(db, paths, |url| self.fetch_response(url))
+            .await
+    }
+
+    /// Pull once and archive its observed response alongside the receipt.
+    pub async fn pull_with_archive(
+        &self,
+        db: &DbPool,
+        paths: &SyncPullEvidencePaths<'_>,
+        archive: &crate::source_archive::SourceArchivePaths<'_>,
+    ) -> Result<PullReport> {
+        self.pull_using_archive(db, paths, Some(archive), |url| self.fetch_response(url))
+            .await
+    }
+
+    async fn fetch_response(&self, url: Url) -> Result<SyncPullResponse> {
+        let response = self
+            .client
+            .send_guarded_with_limits(
+                self.client
+                    .http
+                    .get(url)
+                    .header(header::ACCEPT_ENCODING, "identity"),
+                Some(MAX_RESPONSE_BYTES),
+                false,
+                "sync_pull_evidence",
+            )
+            .await?;
+        Ok(SyncPullResponse {
+            version: response.version,
+            captured_at: time::OffsetDateTime::now_utc(),
+            status: response.source_status,
+            url: response.final_url,
+            headers: response.headers,
+            body: response.body,
         })
-        .await
     }
 
     pub(super) async fn pull_using<F, Fut>(
@@ -204,7 +221,27 @@ impl SyncPullEvidenceClient {
         F: FnOnce(Url) -> Fut,
         Fut: Future<Output = Result<SyncPullResponse>>,
     {
+        self.pull_using_archive(db, paths, None, fetch).await
+    }
+
+    async fn pull_using_archive<F, Fut>(
+        &self,
+        db: &DbPool,
+        paths: &SyncPullEvidencePaths<'_>,
+        archive: Option<&crate::source_archive::SourceArchivePaths<'_>>,
+        fetch: F,
+    ) -> Result<PullReport>
+    where
+        F: FnOnce(Url) -> Fut,
+        Fut: Future<Output = Result<SyncPullResponse>>,
+    {
         preflight_sync_pull_evidence(paths, None)?;
+        if let Some(archive) = archive {
+            crate::source_archive::preflight_source_archive(
+                archive,
+                &[paths.raw, paths.result, paths.receipt],
+            )?;
+        }
         let since = db.get_latest_sync_timestamp().await?;
         let before = boundary_snapshot(since.as_deref())?;
         let since_digest = before["updated_since_sha256"].clone();
@@ -249,6 +286,11 @@ impl SyncPullEvidenceClient {
             source_url.set_query(Some("REDACTED"));
         }
         source_url.set_fragment(None);
+        let archive_headers = response
+            .headers
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.as_bytes().to_vec()))
+            .collect::<Vec<_>>();
         let raw = response.body;
         // A source wait can allow evidence locations to change. Recheck before
         // publishing any response bytes or applying any database updates.
@@ -322,6 +364,21 @@ impl SyncPullEvidenceClient {
         verify_receipt_result_bytes(&receipt, &result_bytes)?;
         write_evidence_bytes_atomic(paths.result, &result_bytes)?;
         write_receipt_atomic(paths.receipt, &receipt)?;
+        if let Some(archive) = archive {
+            crate::source_archive::write_source_archive(
+                &receipt,
+                &crate::archive_format::HttpResource {
+                    kind: "source-response",
+                    url: &response_url,
+                    status: status.as_u16(),
+                    headers: &archive_headers,
+                    payload: &raw,
+                    captured_at: response.captured_at,
+                    http_version: response.version,
+                },
+                archive,
+            )?;
+        }
         outcome
     }
 }
@@ -404,6 +461,40 @@ mod lineage_tests {
     }
 
     #[tokio::test]
+    async fn pull_archive_links_the_observed_response_and_checkpoint() {
+        let db = database().await;
+        let files = EvidenceFixture::new();
+        let wacz = files._directory.path().join("capture.wacz");
+        let link = files._directory.path().join("link.json");
+        let archive = crate::source_archive::SourceArchivePaths {
+            wacz: &wacz,
+            link: &link,
+        };
+        let client = SyncPullEvidenceClient::new("https://example.test").unwrap();
+        let report = client
+            .pull_using_archive(&db, &files.paths(), Some(&archive), |url| async move {
+                Ok(SyncPullResponse {
+                    version: reqwest::Version::HTTP_11,
+                    captured_at: time::OffsetDateTime::now_utc(),
+                    status: StatusCode::OK,
+                    url,
+                    headers: header::HeaderMap::new(),
+                    body: request_body(&[1]),
+                })
+            })
+            .await
+            .unwrap();
+        assert_eq!(report.applied, 1);
+        let (receipt, result) = files.read();
+        assert_ne!(
+            receipt["checkpoint"]["before_sha256"],
+            receipt["checkpoint"]["after_sha256"]
+        );
+        assert_eq!(result["applied"], 1);
+        crate::source_archive::verify_source_archive(&receipt, &wacz, &link).unwrap();
+    }
+
+    #[tokio::test]
     async fn successful_pull_binds_before_and_after_redacted_boundaries() {
         let db = database().await;
         let files = EvidenceFixture::new();
@@ -412,6 +503,8 @@ mod lineage_tests {
             .pull_using(&db, &files.paths(), |url| async move {
                 assert!(url.query().is_none());
                 Ok(SyncPullResponse {
+                    version: reqwest::Version::HTTP_11,
+                    captured_at: time::OffsetDateTime::now_utc(),
                     status: StatusCode::OK,
                     url,
                     headers: header::HeaderMap::new(),
@@ -437,6 +530,8 @@ mod lineage_tests {
         client
             .pull_using(&db, &files.paths(), |url| async move {
                 Ok(SyncPullResponse {
+                    version: reqwest::Version::HTTP_11,
+                    captured_at: time::OffsetDateTime::now_utc(),
                     status: StatusCode::OK,
                     url,
                     headers: header::HeaderMap::new(),
@@ -481,6 +576,8 @@ mod lineage_tests {
             let error = client
                 .pull_using(&db, &files.paths(), |url| async move {
                     Ok(SyncPullResponse {
+                        version: reqwest::Version::HTTP_11,
+                        captured_at: time::OffsetDateTime::now_utc(),
                         status: StatusCode::TOO_MANY_REQUESTS,
                         url,
                         headers,
@@ -533,6 +630,8 @@ mod lineage_tests {
         assert!(client
             .pull_using(&db, &files.paths(), |url| async move {
                 Ok(SyncPullResponse {
+                    version: reqwest::Version::HTTP_11,
+                    captured_at: time::OffsetDateTime::now_utc(),
                     status: StatusCode::OK,
                     url,
                     headers: header::HeaderMap::new(),
@@ -565,6 +664,8 @@ mod lineage_tests {
                         .await
                         .unwrap();
                     Ok(SyncPullResponse {
+                        version: reqwest::Version::HTTP_11,
+                        captured_at: time::OffsetDateTime::now_utc(),
                         status: StatusCode::OK,
                         url,
                         headers: header::HeaderMap::new(),
@@ -589,6 +690,8 @@ mod lineage_tests {
                 fs::write(&files.result, b"preserved concurrent evidence").unwrap();
                 async move {
                     Ok(SyncPullResponse {
+                        version: reqwest::Version::HTTP_11,
+                        captured_at: time::OffsetDateTime::now_utc(),
                         status: StatusCode::OK,
                         url,
                         headers: header::HeaderMap::new(),
@@ -636,6 +739,8 @@ mod lineage_tests {
                     });
                     writer_tx.send(writer).unwrap();
                     Ok(SyncPullResponse {
+                        version: reqwest::Version::HTTP_11,
+                        captured_at: time::OffsetDateTime::now_utc(),
                         status: StatusCode::OK,
                         url,
                         headers: header::HeaderMap::new(),
@@ -681,6 +786,8 @@ mod lineage_tests {
                 std::os::unix::fs::symlink(&target, &evidence).unwrap();
                 async move {
                     Ok(SyncPullResponse {
+                        version: reqwest::Version::HTTP_11,
+                        captured_at: time::OffsetDateTime::now_utc(),
                         status: StatusCode::OK,
                         url,
                         headers: header::HeaderMap::new(),
