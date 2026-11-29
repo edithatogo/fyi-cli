@@ -63,6 +63,11 @@ profile with a fixture that merely mirrors its implementation.
 - [~] Task: Phase verification and checkpoint; focused Rust, CLI, formatting,
   Clippy and Conductor checks passed at `910e9c3`. Whole-phase coverage and
   formal manual acceptance remain open.
+- [x] Return an optional verified acquisition receipt from `remote_get_request`
+  after one fresh bounded exchange. At `4ca1616`, the socket-free stock fixture
+  answered with a receipt matching the exact fixture body and canonical result.
+  The official SDK 1.30.0 checked the returned result digest. The MCP catalogue
+  and both provider fixture suites passed. [Read contract](../../../docs/remote-mcp-read-contract.md)
 
 ## Phase 3 — Requester account and session
 
@@ -98,9 +103,9 @@ keep the phase open.
   plus `bundle exec rspec spec/controllers/user_controller_spec.rb
   spec/controllers/users/confirmations_controller_spec.rb
   spec/controllers/users/sessions_controller_spec.rb` in the isolated upstream
-  environment; record what actually ran. The session and confirmation specs
-  produced 57 examples, zero failures and three pending; the user-controller
-  baseline and phase checkpoint remain open.
+  environment. All three baselines ran on 29 November in the six-controller
+  run with 375 examples, zero failures and three pending. The phase checkpoint
+  remains open for account expiry, replay and challenge behavior.
 
 ## Phase 4 — Request and follow-up journey
 
@@ -119,11 +124,12 @@ keep the phase open.
 - [x] Task: Execute the fictional journey from registration through logout and
   subsequent access denial, with independent state and mail oracles, via core
   and the CLI dispatcher. [Evidence](requester-journey-evidence-20261122.md).
-- [ ] Task: Run the pinned upstream request/follow-up baselines with
+- [x] Task: Run the pinned upstream request/follow-up baselines with
   `bundle exec rspec spec/controllers/request_controller_spec.rb
   spec/controllers/followups_controller_spec.rb
   spec/controllers/upload_response_controller_spec.rb`, then run the new
   socket-free client-to-upstream journey runner and compare state and mail.
+  [29 November results](requester-journey-evidence-20261122.md#29-november-rerun)
 - [ ] Task: Phase verification and checkpoint; update the coverage matrix and
   retain limits for each source version and any unexecuted provider variants.
 
@@ -132,8 +138,9 @@ keep the phase open.
 - [~] Task: Complete source-adapter #310 receipt coverage, #311 CDX discovery,
   #312 replay and WARC/WACZ evidence including response and attachment bytes.
   A fictional authority response, single API pull and separately selected
-  public attachment now have receipt-to-WACZ coverage. Composite capture,
-  requester-session attachment integration, feed and push remain open.
+  public attachment now have receipt-to-WACZ coverage. One public authority
+  feed has the same coverage at `deaec30`. Composite capture, requester-session
+  attachment integration, bulk feed sync and push remain open.
   [Source and archive evidence](../source-adapter-boundary-20260812/archive-acceptance-20261123.md)
 - [ ] Task: Pin a qualified release in `fyi-archive`, replace remaining direct
   source transports, and run the existing static and behavioral boundary checks.
@@ -158,8 +165,12 @@ keep the phase open.
   Checkpoint `61d4c89`. Three CLI tests and four core tests passed, including
   journal reopening, origin scoping, credential redaction and default-denied
   writes. Strict Clippy passed with the fixture features enabled.
-- [ ] Rerun the pinned Alaveteli journey with the new journal. Finish source
-  confirmation expiry and replay, supported user-mediated challenges,
-  delivery reconciliation and requester classification. The local journal
-  blocks identical attempts by participating clients. Provider acceptance
-  and archive cutover remain open.
+- [x] Rerun both core and CLI requester journeys against the pinned Alaveteli
+  application with the new journal and intercepted test mail. The reopened
+  journal rejected confirmation replay. A new CLI process also rejected the
+  replay before dispatch at `3adcbba`. The SDK authority test and CLI receipt
+  and WACZ verification passed. See the [29 November rerun](requester-journey-evidence-20261122.md#29-november-rerun).
+- [ ] Verify source confirmation expiry and single use, supported user-mediated
+  challenges, delivery reconciliation and requester classification. The local
+  journal blocks identical attempts by participating clients. Provider
+  acceptance and archive cutover remain open.

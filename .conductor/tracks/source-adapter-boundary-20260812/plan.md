@@ -192,8 +192,12 @@ Both runs used the same fixture with network access denied.
   original files. Source checkpoint `8b7b659`; archive test checkpoint
   `1bf6203`. This is a bounded source-resource comparison and offline fallback,
   not full downstream parity or source-switch rollback.
+- [x] Capture one canonical public authority feed and verify its raw bytes,
+  result, receipt and WACZ linkage offline. Checkpoint `deaec30`. The CLI rejected
+  an unsafe feed query before creating a database or evidence files.
+  [Resource contract](../../../docs/rust-source-resource-evidence.md)
 - [ ] Complete #310 receipt coverage for all active source commands, including
-  feed and push paths and retained legacy entrypoints. Verify production
+  bulk feed sync, push and retained legacy entrypoints. Verify production
   response, redirect and attachment evidence through WARC/WACZ capture and
   downstream retention.
 - [ ] Qualify and pin a deployable Rust `fyi-cli` release in `fyi-archive`.
@@ -204,6 +208,11 @@ Both runs used the same fixture with network access denied.
   Reconcile event and attachment identities, legacy attachment capture and
   seed byte accounting. Qualify checkpoint migration without emitting false
   deletions before broadening the shadow. [Case 701 differences](offline-archive-seed-20261127.md#offline-shadow-comparison)
+  The separate checkpoint migration branch at `2689dd8` preserved all three
+  legacy event identities and revisions on case 701 and emitted zero events on
+  resume. Downstream import must retain the attachment URL from the verified
+  receipt before the equivalent attachment identity can be reproduced without
+  enriching the sidecar by hand. Evidence checkpoint `bcf9a7a`.
 - [ ] Record authorized, bounded hosted smoke for live Alaveteli discovery
   and capture and one Internet Archive CDX/replay record.
 - [ ] Verify NZ shadow parity for queues, captures, events, attachments,

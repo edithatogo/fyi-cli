@@ -75,7 +75,7 @@ Using the separately provisioned environment described in the
   **57 examples, 0 failures, 3 pending**. The broader controller baselines and
   formal phase checkpoint remain open.
 
-## Remaining limitations
+## Limitations of the 22 November run
 
 The pinned source accepted the same confirmation link again in a fresh session
 after logout. The in-memory client rejects the same link twice in one process,
@@ -92,3 +92,37 @@ hosted deployment. Requester operations are exposed through Rust and the CLI,
 not MCP. The MCP authority read returns provenance rather than an acquisition
 receipt. Archive shadow parity, release pinning and other cutover gates remain
 open; `archive_cutover_allowed` remains `false`.
+
+## 29 November rerun
+
+The requester client now reserves writes in a private journal before dispatch
+(`61d4c89`). The core and CLI journeys each passed against Alaveteli
+`3966415f0b2a9f445fa3bb25c06eaeb75ded6609` and commonlib
+`20aef7e0d18bec2b16709b5040f561d7acbc74b6`. Registration, confirmation, login,
+logout, request creation, an incoming authority response, attachment download
+and a requester follow-up all passed with fictional data and intercepted test
+mail. The core test reopened the journal and confirmed that a new client could
+not replay the same confirmation. An injected failure left delivery unconfirmed
+and the private bridge verified state and mail counts. The CLI test passed after
+repairing the journal path in its sandboxed child (`64b7def`).
+At `3adcbba`, a second CLI process using the same journal rejected confirmation
+replay before the fixture transport ran.
+
+The pinned application also passed the official MCP SDK 1.30.0 stock scenario
+and the separate CLI authority-read test. The latter checked the raw response,
+canonical result, receipt and linked WACZ and rejected tampering. The five
+disconnected stock SDK fixture cases passed on the same source branch, including
+the opt-in MCP receipt. Engine and fixture versions were Rust 1.100.1, Python
+3.15.2, Ruby 3.4.13, Bundler 2.7.2, PostgreSQL 14.25 and Redis 8.12.0. The
+locked native dependencies were built privately using the previously qualified
+build adjustments. Rails used only the two private Unix sockets and pipe
+transport. The tracked application files and lockfile matched the pinned revisions.
+
+The six pinned controller spec files for user, sessions, confirmation, requests,
+follow-ups and uploaded responses ran in a separate disposable database under
+the same socket policy. The suite reported **375 examples, zero failures and
+three pending**. The pending examples are retained from upstream.
+
+Source-side confirmation expiry and single use, user-mediated challenges,
+delivery reconciliation, classification and hosted HTTP/TLS qualification
+remain open. The journal blocks identical attempts by clients that share it.
