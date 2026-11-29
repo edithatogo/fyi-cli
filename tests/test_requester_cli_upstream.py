@@ -109,6 +109,15 @@ def exercise() -> None:
     bridge_log = Path(os.environ["FYI_REQUESTER_FIXTURE_LOG"])
     cli_log = bridge_log.with_name("requester-cli-stderr.log")
     script = ROOT / "tests/fixtures/requester/alaveteli_requester_bridge.rb"
+    cli_args = [
+        os.environ["FYI_REQUESTER_FIXTURE_BINARY"],
+        "requester-session",
+        "--base-url",
+        "https://source.invalid",
+        "--enable-writes",
+        "--write-journal",
+        str(bridge_log.with_name("requester-journal")),
+    ]
     with bridge_log.open("w", encoding="utf-8") as bridge_errors, cli_log.open(
         "w", encoding="utf-8",
     ) as cli_errors:
@@ -122,15 +131,7 @@ def exercise() -> None:
             bufsize=1,
         )
         cli = subprocess.Popen(  # noqa: S603 - explicitly built fixture entrypoint
-            [
-                os.environ["FYI_REQUESTER_FIXTURE_BINARY"],
-                "requester-session",
-                "--base-url",
-                "https://source.invalid",
-                "--enable-writes",
-                "--write-journal",
-                str(bridge_log.with_name("requester-journal")),
-            ],
+            cli_args,
             cwd=ROOT,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -247,6 +248,25 @@ def exercise() -> None:
             assert cli.wait(timeout=10) == 0
             bridge.stdin.close()
             assert bridge.wait(timeout=10) == 0
+            replay = subprocess.run(  # noqa: S603 - same fixture binary and private journal
+                cli_args,
+                cwd=ROOT,
+                input=json.dumps({
+                    "action": "confirm",
+                    "confirmation_url": confirmation["path"],
+                    "authorize": True,
+                }) + "\n",
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            assert replay.returncode == 0
+            lines = replay.stdout.splitlines()
+            assert len(lines) == 1, "confirmation replay reached the upstream transport"
+            assert json.loads(lines[0]) == {
+                "ok": False, "error": "this action was already attempted in the requester journal",
+            }
         finally:
             for process in (cli, bridge):
                 if process.poll() is None:
