@@ -518,8 +518,9 @@ def render_markdown(inventory: dict[str, Any]) -> str:
         "Deployed HTTP/TLS and deployment-specific sessions remain unqualified. |",
         "| Register and confirm an account | Upstream web routes and controller tests are "
         "documented; Rust core and CLI passed an isolated fictional signup and "
-        "confirmation. | Pinned upstream accepted a confirmation link again in a fresh "
-        "session; expiry, deployed providers and MCP requester tools remain open. |",
+        "confirmation. | Pinned upstream accepted a retained confirmation past the cleanup "
+        "threshold and accepted replay in a fresh session. Source expiry and single use, "
+        "deployed providers and MCP requester tools remain open. |",
         "| Login, challenges and logout | The isolated core and CLI journey verified "
         "login, logout and rejected sessions. | Unsupported challenges stop the client; "
         "MFA, expiry and deployment-specific session behavior remain unqualified. |",
@@ -539,7 +540,7 @@ def render_markdown(inventory: dict[str, Any]) -> str:
         "| Wayback receipt, WARC and WACZ | One offline fixture preserved the exact encoded "
         "entity and linked it to its verified receipt. Single-source captures also cover selected "
         "request JSON, public pages, attachments and authority feeds. Watched-feed sync "
-        "verifies its ordered response bodies. | Batch WACZ, push, "
+        "binds every ordered response body to its WACZ and receipt. | Composite capture, push, "
         "live replay and downstream archive shadow parity remain open. |",
         "",
         "## Pinned upstream versus current synthetic MCP fixture",

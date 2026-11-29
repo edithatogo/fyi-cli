@@ -200,8 +200,13 @@ Both runs used the same fixture with network access denied.
   pull. Checkpoint `ba00bc9`. Focused tests verified response order, tamper
   rejection, origin preflight and an incomplete feed with no applied records.
   [Sync receipt contract](../../../docs/rust-sync-pull-receipt.md#watched-feed-pulls)
+- [x] Package a watched-feed pull's incremental list, feed and request detail
+  in receipt order in one WACZ at `e794a49`. The offline verifier checked each payload
+  digest and rejected a reordered index even after the link digest was rebuilt.
+  The incomplete fixture left records and publication paths untouched.
+  [Sync receipt contract](../../../docs/rust-sync-pull-receipt.md#watched-feed-pulls)
 - [ ] Complete #310 receipt coverage for all active source commands, including
-  push and retained legacy entrypoints. Verify batch WACZ and production
+  push and retained legacy entrypoints. Verify composite and production
   response, redirect and attachment evidence through WARC/WACZ capture and
   downstream retention.
 - [ ] Qualify and pin a deployable Rust `fyi-cli` release in `fyi-archive`.
