@@ -33,11 +33,24 @@ fn test_init_db_defaults() {
 
 #[test]
 fn migrate_case_701_without_replacing_legacy_events() {
+    check_legacy_checkpoint_migration(None);
+}
+
+#[test]
+fn migrate_nz_backfill_checkpoint_preserves_source_order() {
+    check_legacy_checkpoint_migration(Some("fyi-cli-real-backfill-17"));
+}
+
+fn check_legacy_checkpoint_migration(backfill_source: Option<&str>) {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../../../conformance/archive/legacy-process-checkpoint-701.json"
     ))
     .unwrap();
-    let root = std::env::temp_dir().join(format!("fyi-migration-701-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!(
+        "fyi-migration-701-{}-{}",
+        std::process::id(),
+        backfill_source.unwrap_or("default")
+    ));
     fs::create_dir(&root).unwrap();
     let store = root.join("store");
     fs::create_dir(&store).unwrap();
@@ -59,13 +72,27 @@ fn migrate_case_701_without_replacing_legacy_events() {
     let sidecar = store.join("attachments.json");
     fs::write(&sidecar, serde_json::to_vec(&attachments).unwrap()).unwrap();
     write_request(&captured_request);
+    let mut source_events = fixture["events"].as_array().unwrap().clone();
+    let mut legacy_state = fixture["checkpoint"].clone();
+    if let Some(source) = backfill_source {
+        for row in &mut source_events {
+            row["source_order"]["source"] = serde_json::json!(source);
+            let mut legacy_row = row.clone();
+            legacy_row.as_object_mut().unwrap().remove("revision");
+            legacy_row.as_object_mut().unwrap().remove("operation");
+            let mut bytes =
+                fyi_core::acquisition_receipts::canonical_json_bytes(&legacy_row).unwrap();
+            assert_eq!(bytes.pop(), Some(b'\n'));
+            let id = row["event_id"].as_str().unwrap();
+            legacy_state["event_digests"][id]["digest"] =
+                serde_json::json!(fyi_core::provenance::sha256_hex(&bytes));
+        }
+    }
     let legacy = root.join("legacy.json");
-    let legacy_bytes = serde_json::to_vec(&fixture["checkpoint"]).unwrap();
+    let legacy_bytes = serde_json::to_vec(&legacy_state).unwrap();
     fs::write(&legacy, &legacy_bytes).unwrap();
     let history = root.join("legacy.ndjson");
-    let historical_events = fixture["events"]
-        .as_array()
-        .unwrap()
+    let historical_events = source_events
         .iter()
         .map(|row| format!("{row}\n"))
         .collect::<String>();
@@ -144,7 +171,7 @@ fn migrate_case_701_without_replacing_legacy_events() {
     let state = read_json(&root.join("continuation.json"));
     let digests = state["event_digests"].as_object().unwrap();
     assert_eq!(digests.len(), 3);
-    for row in fixture["events"].as_array().unwrap() {
+    for row in &source_events {
         assert_eq!(digests[row["event_id"].as_str().unwrap()]["revision"], 1);
     }
     let attachment = read_json(&root.join("attachments.ndjson"));
@@ -163,7 +190,11 @@ fn migrate_case_701_without_replacing_legacy_events() {
     write_request(&removed);
     assert!(export(at, &[]).status.success());
     let deletion = read_json(&root.join("events.ndjson"));
-    assert_eq!(deletion["event_id"], fixture["events"][2]["event_id"]);
+    assert_eq!(deletion["event_id"], source_events[2]["event_id"]);
+    assert_eq!(
+        deletion["source_order"]["source"],
+        source_events[2]["source_order"]["source"]
+    );
     assert_eq!(deletion["operation"], "delete");
     assert_eq!(deletion["revision"], 2);
     assert!(export(at, &[]).status.success());
@@ -172,6 +203,10 @@ fn migrate_case_701_without_replacing_legacy_events() {
     assert!(export(at, &[]).status.success());
     let restored = read_json(&root.join("events.ndjson"));
     assert_eq!(restored["event_id"], deletion["event_id"]);
+    assert_eq!(
+        restored["source_order"]["source"],
+        source_events[2]["source_order"]["source"]
+    );
     assert_eq!(restored["revision"], 3);
     fs::remove_dir_all(root).unwrap();
 }

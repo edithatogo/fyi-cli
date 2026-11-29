@@ -82,3 +82,43 @@ Three CLI tests, nine core exporter tests, all 21 archive handoff tests,
 strict Clippy, Rustfmt and the CLI and Conductor contracts passed locally.
 Test networking was denied. The case 701 migration report SHA-256 is
 `90246bfcb947dd3dfa81b7ef2622c0f22d1dbb094a1a6624e986b6faa1a36c89`.
+
+## Retained NZ live capture
+
+FYI Archive previously ran a capped public read against `fyi.org.nz` on
+29 June and verified one live case and its process projection in July.
+[June seed run](https://github.com/edithatogo/fyi-archive/actions/runs/28378172250) ·
+[July projection run](https://github.com/edithatogo/fyi-archive/actions/runs/29825714444)
+
+On 29 November, an offline shadow used the retained artifact from the
+11 September real NZ backfill. The raw inventory, batch evidence digests,
+exact WARC inside the WACZ, JSON and HTML response digests, and the source host
+all verified. The artifact has one case, two events and zero attachments.
+Artifact `10261586578` ZIP SHA-256 is
+`ddf9a825df99207ea880bc42f502b6becbd6ce0fc8d66cd283d1f9d71278550b`.
+[September backfill run](https://github.com/edithatogo/fyi-archive/actions/runs/34594859899)
+
+The exact historical Python capture tool pin `bc789a8` reproduced the two
+retained events byte for byte and rebuilt the missing checkpoint. The baseline
+Rust migrator rejected the recorded backfill source labels before creating any
+outputs. Changing only those labels in diagnostic copies isolated the mismatch.
+Rust checkpoint `9c99087` retained the verified labels, event IDs and revisions
+and emitted zero events at migration and resume. The legacy exporter emitted
+zero events when resumed from a rollback copy. The retained files and rebuilt
+original checkpoint remained byte-identical. With the original archive revision
+label, all five process projection tables matched the retained build. Tests used
+network denial and kept the raw source data in private scratch storage.
+
+## Authorized NZ public read
+
+On 29 November, the Rust CLI built from `cc7eaff` made one operator-authorized
+anonymous request for a public request JSON from `fyi.org.nz`. It returned
+HTTP 200 and saved 2,386 response bytes. The offline Rust verifier checked the
+raw response, result, receipt and WACZ linkage. An independent WARC reader
+confirmed that the one response record held the exact saved bytes and used the
+record ID bound to the receipt. The captured records and their local receipts
+remain private.
+
+Hosted discovery, Internet Archive CDX/replay, and wider NZ shadow coverage
+including attachments and queue state remain open.
+`archive_cutover_allowed=false`.

@@ -227,8 +227,16 @@ Both runs used the same fixture with network access denied.
      and reports retained storage and response bytes separately. The local FYI
      Archive checkpoint `ec399ec` passed the complete case 701 migration and
      resume. Archive CI and runtime acceptance remain open.
+  - [x] Preserve the verified event source labels carried by retained NZ
+    backfill packages. At `9c99087`, the September live artifact reproduced
+    two legacy events. Migration and resume emitted zero events and preserved
+    both IDs and revisions. The legacy exporter resumed from a rollback copy.
+    [Retained real-source evidence](offline-archive-seed-20261127.md#retained-nz-live-capture)
 - [ ] Record authorized, bounded hosted smoke for live Alaveteli discovery
   and capture and one Internet Archive CDX/replay record.
+  - [x] Verify one authorized anonymous NZ request JSON read at Rust CLI
+    `cc7eaff`, including the saved response, result, receipt and WACZ.
+    [NZ public read](offline-archive-seed-20261127.md#authorized-nz-public-read)
 - [ ] Verify NZ shadow parity for queues, captures, events, attachments,
   revisions, receipts and checkpoints. Qualify rollback before removing
   legacy transports. [Downstream parity gate](https://github.com/edithatogo/fyi-archive/issues/378)

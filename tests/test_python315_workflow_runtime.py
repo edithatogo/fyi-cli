@@ -41,3 +41,10 @@ def test_runtime_verifier_is_fail_closed_and_virtualenv_scoped() -> None:
     assert "REQUIRED_VERSION = (3, 15, 2)" in text
     assert "sys.prefix == sys.base_prefix" in text
     assert 'repository / ".venv"' in text
+
+
+def test_mcp_compatibility_client_uses_the_same_python_pin() -> None:
+    workflow = (ROOT / ".github/workflows/mcp-compatibility.yml").read_text(encoding="utf-8")
+    assert 'python-version: "3.15.2"' in workflow
+    assert "uv venv --python 3.15.2 .venv-mcp-client" in workflow
+    assert "sys.version_info[:3] == (3, 15, 2) and sys.prefix != sys.base_prefix" in workflow

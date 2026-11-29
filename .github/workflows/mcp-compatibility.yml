@@ -132,11 +132,12 @@ jobs:
           MCP_COMPILER: ${{ steps.configuration.outputs.toolchain }}
         run: |
           uv export --frozen --extra dev --no-emit-project --output-file artifacts/mcp-compatibility/locked-constraints.txt > /dev/null
-          uv venv --python 3.12 .venv-mcp-client
+          uv venv --python 3.15.2 .venv-mcp-client
           client_python=".venv-mcp-client/bin/python"
           if [ "$RUNNER_OS" = "Windows" ]; then
             client_python=".venv-mcp-client/Scripts/python.exe"
           fi
+          "$client_python" -c 'import sys; assert sys.version_info[:3] == (3, 15, 2) and sys.prefix != sys.base_prefix'
           uv pip install --python "$client_python" --require-hashes --constraints artifacts/mcp-compatibility/locked-constraints.txt --requirements artifacts/mcp-compatibility/client-roots.txt
           printf 'MCP_CLIENT_PYTHON=%s\n' "$client_python" >> "$GITHUB_ENV"
           cargo +"$MCP_COMPILER" fetch --locked
