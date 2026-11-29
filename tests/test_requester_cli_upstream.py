@@ -129,7 +129,7 @@ def exercise() -> None:
                 "https://source.invalid",
                 "--enable-writes",
                 "--write-journal",
-                str(tmp_path / "requester-journal"),
+                str(bridge_log.with_name("requester-journal")),
             ],
             cwd=ROOT,
             stdin=subprocess.PIPE,
