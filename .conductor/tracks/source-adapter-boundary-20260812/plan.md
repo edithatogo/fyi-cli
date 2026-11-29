@@ -224,9 +224,9 @@ Both runs used the same fixture with network access denied.
      leaves ordinary Rust export IDs stable.
     [Migration evidence](offline-archive-seed-20261127.md#legacy-checkpoint-migration)
   - [x] Verify that the archive importer retains the private attachment URL
-     and reports retained storage and response bytes separately. The local FYI
-     Archive checkpoint `ec399ec` passed the complete case 701 migration and
-     resume. Archive CI and runtime acceptance remain open.
+    and reports retained storage and response bytes separately. The complete
+    case 701 handoff, migration and resume passed in FYI Archive PR #449,
+    merged as `ed5f40f`. [Archive verification](offline-archive-seed-20261127.md#merged-archive-handoff)
   - [x] Preserve the verified event source labels carried by retained NZ
     backfill packages. At `9c99087`, the September live artifact reproduced
     two legacy events. Migration and resume emitted zero events and preserved

@@ -122,3 +122,19 @@ remain private.
 Hosted discovery, Internet Archive CDX/replay, and wider NZ shadow coverage
 including attachments and queue state remain open.
 `archive_cutover_allowed=false`.
+
+## Merged archive handoff
+
+FYI Archive PR #449 landed on `main` as `ed5f40f`. The three required checks,
+the complete offline Rust handoff, coverage, dependency audit, and the
+property and Atheris smoke runs passed. The archive jobs used CPython 3.15.2.
+The dedicated handoff verified case 701 with the Rust CLI pinned at
+`0f8bd7f`. It preserved the private attachment locator and reported source
+response bytes separately from storage bytes. [FYI Archive PR #449](https://github.com/edithatogo/fyi-archive/pull/449)
+
+FYI Archive PR #450 advanced the offline pin to the checked FYI CLI source at
+`435818a` and landed on `main` as `279b772`. All three required checks, the
+complete Rust handoff and the dependency audit passed. The pinned exporter
+also reran the retained NZ case offline, preserving both event IDs and
+revisions and emitting zero events on resume and legacy rollback.
+[FYI Archive PR #450](https://github.com/edithatogo/fyi-archive/pull/450)

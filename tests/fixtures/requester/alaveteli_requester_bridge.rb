@@ -10,7 +10,9 @@ require File.join(Dir.pwd, 'config/environment')
 require 'rack/mock'
 raise 'test mode required' unless Rails.env.test? && ActionMailer::Base.delivery_method == :test
 config = ActiveRecord::Base.connection_db_config.configuration_hash
-raise 'isolated database required' unless config[:database] == 'alaveteli_stock_fixture' &&
+authenticator = ENV['FYI_REQUESTER_AUTHENTICATOR_FIXTURE'] == '1'
+database = authenticator ? 'alaveteli_next_auth_fixture' : 'alaveteli_stock_fixture'
+raise 'isolated database required' unless config[:database] == database &&
                                           config[:username] == 'fixture' &&
                                           config[:host] == ENV.fetch('FYI_MCP_STOCK_PG_SOCKET')
 Rails.logger = Logger.new(File::NULL)
@@ -26,15 +28,26 @@ title = ENV.fetch('FYI_REQUESTER_FIXTURE_TITLE')
 raise 'fictional email required' unless identity.end_with?('@example.invalid')
 other_email = ENV.fetch('FYI_REQUESTER_FIXTURE_OTHER_EMAIL')
 raise 'fictional email required' unless other_email.end_with?('@example.invalid')
-User.create!(name: 'Other Fictional Requester', email: other_email,
-             password: ENV.fetch('FYI_REQUESTER_FIXTURE_PASSWORD'),
-             password_confirmation: ENV.fetch('FYI_REQUESTER_FIXTURE_PASSWORD'), email_confirmed: true)
-body = PublicBody.find_or_create_by!(api_key: '<injected-at-runtime>') do |record|
-  record.name = 'Fictional Records Office'
-  record.short_name = 'Fictional Office'
-  record.request_email = 'records@example.invalid'
-  record.last_edit_editor = 'fixture'
-  record.last_edit_comment = 'fixture'
+if authenticator
+  auth_user = User.new(name: 'Fictional Authenticator Requester', email: identity,
+                       password: ENV.fetch('FYI_REQUESTER_FIXTURE_PASSWORD'),
+                       password_confirmation: ENV.fetch('FYI_REQUESTER_FIXTURE_PASSWORD'),
+                       email_confirmed: true)
+  auth_user.otp_regenerate_secret
+  auth_user.otp_counter = nil
+  auth_user.otp_enabled = true
+  auth_user.save!
+else
+  User.create!(name: 'Other Fictional Requester', email: other_email,
+               password: ENV.fetch('FYI_REQUESTER_FIXTURE_PASSWORD'),
+               password_confirmation: ENV.fetch('FYI_REQUESTER_FIXTURE_PASSWORD'), email_confirmed: true)
+  body = PublicBody.find_or_create_by!(api_key: '<injected-at-runtime>') do |record|
+    record.name = 'Fictional Records Office'
+    record.short_name = 'Fictional Office'
+    record.request_email = 'records@example.invalid'
+    record.last_edit_editor = 'fixture'
+    record.last_edit_comment = 'fixture'
+  end
 end
 ActionMailer::Base.deliveries.clear
 class FictionalMailFailure
@@ -68,6 +81,20 @@ begin
   STDIN.each_line do |line|
     input = JSON.parse(line)
     case input['control']
+    when 'authenticator_code'
+      raise 'authenticator fixture required' unless authenticator
+      protocol.puts(JSON.generate(code: auth_user.reload.otp_code))
+    when 'close_authenticator_account'
+      raise 'authenticator fixture required' unless authenticator
+      auth_user.update_columns(closed_at: Time.zone.now)
+      protocol.puts(JSON.generate(closed: auth_user.reload.closed?))
+    when 'authenticator_report'
+      raise 'authenticator fixture required' unless authenticator
+      challenge_posts = requests.count { |r| r == { method: 'POST', path: '/profile/sign_in/two_factor' } }
+      protocol.puts(JSON.generate(code_used: auth_user.reload.otp_last_used_at.present?,
+                                  challenge_posts: challenge_posts,
+                                  test_mail: ActionMailer::Base.delivery_method == :test,
+                                  mail_count: ActionMailer::Base.deliveries.count))
     when 'authority'
       protocol.puts(JSON.generate(slug: body.url_name))
     when 'confirmation'
@@ -126,6 +153,9 @@ begin
       path = input.fetch('path')
       raise 'unsafe method' unless %w[GET POST].include?(method)
       raise 'unsafe route' unless path.start_with?('/profile/', '/new', '/request/', '/c/')
+      if authenticator
+        raise 'route outside authenticator fixture' unless %w[/profile/sign_in /profile/sign_in/two_factor /profile/sign_out].include?(path)
+      end
       requests << { method: method, path: path.split('?').first.sub(%r{\A/c/.*}, '/c/[redacted]') }
       bytes_in = input.fetch('body').pack('C*')
       tampered = tamper_next && method == 'POST'
@@ -182,7 +212,9 @@ begin
       selected = {}
       headers.each do |name, value|
         key = name.downcase
-        selected[key] = key == 'set-cookie' ? value.split("\n") : [value] if %w[set-cookie location content-type content-encoding content-length].include?(key)
+        if %w[set-cookie location content-type content-encoding content-length].include?(key)
+          selected[key] = key == 'set-cookie' ? Array(value).flat_map { |cookie| cookie.split("\n") } : [value]
+        end
       end
       protocol.puts(JSON.generate(status: status, headers: selected, body: bytes.bytes))
     end

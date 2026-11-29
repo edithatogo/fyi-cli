@@ -17,6 +17,11 @@ from tests.test_mcp_stock_upstream import isolated_upstream, verify_isolation
 
 ROOT = Path(__file__).resolve().parents[1]
 ATTACHMENT = b"Synthetic attachment bytes"
+AUTHENTICATOR_REVISIONS = (
+    "e42c7ede9eec30db51db11a2017557d2dc564212",
+    "33a5d4c91c9549294f2c6a653d83b00ea5689668",
+)
+AUTHENTICATOR_FIXTURE = "FYI_REQUESTER_AUTHENTICATOR_FIXTURE"
 
 
 @pytest.fixture(scope="session")
@@ -58,16 +63,38 @@ def requester_cli_binary() -> Path:
 
 
 @pytest.mark.skipif(
-    not os.environ.get("FYI_MCP_STOCK_UPSTREAM_ROOT"),
+    not os.environ.get("FYI_MCP_STOCK_UPSTREAM_ROOT")
+    or os.environ.get(AUTHENTICATOR_FIXTURE) == "1",
     reason="requires the pinned isolated Alaveteli application and test mailer",
 )
 def test_requester_cli_journey_against_pinned_upstream(
     requester_cli_binary: Path, tmp_path: Path,
 ) -> None:
-    profile, env = isolated_upstream(tmp_path)
+    run_fixture(requester_cli_binary, tmp_path)
+    assert (tmp_path / "attachment.bin").read_bytes() == ATTACHMENT
+
+
+@pytest.mark.skipif(
+    os.environ.get(AUTHENTICATOR_FIXTURE) != "1",
+    reason="requires the newer isolated Alaveteli pin with an authenticator challenge",
+)
+def test_requester_cli_authenticator_against_pinned_upstream(
+    requester_cli_binary: Path, tmp_path: Path,
+) -> None:
+    run_fixture(requester_cli_binary, tmp_path, authenticator=True)
+
+
+def run_fixture(binary: Path, tmp_path: Path, *, authenticator: bool = False) -> None:
+    if authenticator:
+        profile, env = isolated_upstream(
+            tmp_path, revisions=AUTHENTICATOR_REVISIONS, database="alaveteli_next_auth_fixture",
+        )
+        env[AUTHENTICATOR_FIXTURE] = "1"
+    else:
+        profile, env = isolated_upstream(tmp_path)
     unique = secrets.token_hex(8)
     env.update(
-        FYI_REQUESTER_FIXTURE_BINARY=str(requester_cli_binary),
+        FYI_REQUESTER_FIXTURE_BINARY=str(binary),
         FYI_REQUESTER_FIXTURE_EMAIL=f"fictional-{unique}@example.invalid",
         FYI_REQUESTER_FIXTURE_OTHER_EMAIL=f"other-{unique}@example.invalid",
         FYI_REQUESTER_FIXTURE_PASSWORD=secrets.token_urlsafe(24),
@@ -101,7 +128,6 @@ def test_requester_cli_journey_against_pinned_upstream(
         assert secret not in result.stdout
         assert secret not in result.stderr
     assert result.returncode == 0, (result.stdout + result.stderr)[-3000:]
-    assert (tmp_path / "attachment.bin").read_bytes() == ATTACHMENT
 
 
 def exercise() -> None:
@@ -163,13 +189,45 @@ def exercise() -> None:
                     cli.stdin.write(json.dumps(source_reply) + "\n")
                     cli.stdin.flush()
                     continue
-                assert reply.get("ok") is succeeds, "unexpected requester CLI result"
+                assert reply.get("ok") is succeeds, (
+                    f"unexpected requester CLI result for {message['action']}: {reply.get('error')}"
+                )
                 return reply.get("result", {})
 
         try:
-            authority = bridge_send({"control": "authority"})["slug"]
             email = os.environ["FYI_REQUESTER_FIXTURE_EMAIL"]
             password = os.environ["FYI_REQUESTER_FIXTURE_PASSWORD"]
+            if os.environ.get(AUTHENTICATOR_FIXTURE) == "1":
+                login = {"action": "login", "email": email, "password": password}
+                assert command(login) == {"status": "authenticator_required"}
+                command({"action": "read", "request_slug": "fictional"}, succeeds=False)
+                code = bridge_send({"control": "authenticator_code"})["code"]
+                wrong = "000001" if code == "000000" else "000000"
+                command({"action": "finish_login", "code": wrong}, succeeds=False)
+                command({"action": "finish_login", "code": code}, succeeds=False)
+                assert command(login) == {"status": "authenticator_required"}
+                code = bridge_send({"control": "authenticator_code"})["code"]
+                assert command({"action": "finish_login", "code": code}) == {
+                    "status": "authenticated",
+                }
+                assert command({"action": "logout"}) == {"status": "signed_out"}
+                command({"action": "read", "request_slug": "fictional"}, succeeds=False)
+                assert bridge_send({"control": "close_authenticator_account"})["closed"]
+                command(login, succeeds=False)
+                command({"action": "finish_login", "code": code}, succeeds=False)
+                assert bridge_send({"control": "authenticator_report"}) == {
+                    "code_used": True,
+                    "challenge_posts": 2,
+                    "test_mail": True,
+                    "mail_count": 0,
+                }
+                cli.stdin.close()
+                assert cli.wait(timeout=10) == 0
+                bridge.stdin.close()
+                assert bridge.wait(timeout=10) == 0
+                return
+
+            authority = bridge_send({"control": "authority"})["slug"]
             title = os.environ["FYI_REQUESTER_FIXTURE_TITLE"]
             registration = {
                 "action": "register", "name": "Fictional Requester",

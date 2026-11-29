@@ -22,11 +22,16 @@ COMMONLIB_REV = "20aef7e0d18bec2b16709b5040f561d7acbc74b6"
 ATTACHMENT = b"Fictional attachment contents\n"
 
 
-def isolated_upstream(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+def isolated_upstream(
+    tmp_path: Path,
+    *,
+    revisions: tuple[str, str] = (UPSTREAM_REV, COMMONLIB_REV),
+    database: str = "alaveteli_stock_fixture",
+) -> tuple[Path, dict[str, str]]:
     """Check the pinned private setup and build the restricted child environment."""
     assert sys.platform == "darwin", "this runner requires macOS sandbox-exec"
     app = Path(os.environ["FYI_MCP_STOCK_UPSTREAM_ROOT"]).resolve(strict=True)
-    for repository, expected in [(app, UPSTREAM_REV), (app / "commonlib", COMMONLIB_REV)]:
+    for repository, expected in zip((app, app / "commonlib"), revisions, strict=True):
         revision = subprocess.run(
             ["/usr/bin/git", "rev-parse", "HEAD"],
             cwd=repository,
@@ -60,7 +65,7 @@ def isolated_upstream(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     assert redis_socket.parent == socket_dir
     assert socket_dir.stat().st_uid == os.getuid()
     assert stat.S_IMODE(socket_dir.stat().st_mode) == 0o700
-    assert os.environ["FYI_MCP_STOCK_DATABASE"] == "alaveteli_stock_fixture"
+    assert os.environ["FYI_MCP_STOCK_DATABASE"] == database
     assert os.environ["REDIS_URL"] == f"unix://{redis_socket}"
     profile = tmp_path / "offline.sb"
     rules = ["(version 1)", "(allow default)", "(deny network*)"]
@@ -76,6 +81,7 @@ def isolated_upstream(tmp_path: Path) -> tuple[Path, dict[str, str]]:
         "PATH",
         "TMPDIR",
         "BUNDLE_PATH",
+        "BUNDLE_USER_HOME",
         "BUNDLE_FROZEN",
         "BUNDLE_WITHOUT",
         "RAILS_ENV",

@@ -96,10 +96,13 @@ keep the phase open.
     cannot log in until the intercepted confirmation succeeds.
 - [~] Task: Cover sign-in, challenge and sign-out.
   - [~] Test valid and invalid passwords, unconfirmed accounts, a source-
-    invalidated session, CSRF, wrong-owner access and logout. Disabled accounts,
-    expiry and optional MFA remain open.
-  - [~] Retain session data in memory and fail closed on unsupported forms or
-    challenges; user-mediated challenge completion remains open.
+    invalidated session, CSRF, wrong-owner access and logout. The newer isolated
+    pin also rejected a closed account. Account expiry remains open.
+  - [x] Complete one operator-supplied authenticator code in the same in-memory
+    session. Verify wrong-code rejection, pre-authentication access denial,
+    the upstream code-use record and logout. Checkpoint `4708fbb`.
+    [Authenticator evidence](requester-journey-evidence-20261122.md#isolated-authenticator-sign-in)
+  - [~] Verify the remaining user-mediated challenges and recovery variants.
 - [~] Task: Phase verification and checkpoint using focused offline contracts
   plus `bundle exec rspec spec/controllers/user_controller_spec.rb
   spec/controllers/users/confirmations_controller_spec.rb
@@ -151,6 +154,8 @@ keep the phase open.
   events, attachments, revisions, receipts and checkpoints; prove rollback.
 - [ ] Task: Obtain session authorization for each exact hosted read-only smoke;
   run the bounded Alaveteli and Internet Archive checks and retain their evidence.
+  - [x] One authorized anonymous FYI.org.nz request JSON read verified the raw
+    response, result, receipt and WACZ. [Hosted read evidence](../source-adapter-boundary-20260812/offline-archive-seed-20261127.md#authorized-nz-public-read)
 - [ ] Task: Re-read the source-adapter gates and downstream results. Once every
   prerequisite passes, record the exact commits/runs and change
   `archive_cutover_allowed` to `true` in its existing metadata. If any gate
@@ -173,7 +178,8 @@ keep the phase open.
   journal rejected confirmation replay. A new CLI process also rejected the
   replay before dispatch at `3adcbba`. The SDK authority test and CLI receipt
   and WACZ verification passed. See the [29 November rerun](requester-journey-evidence-20261122.md#29-november-rerun).
-- [ ] Qualify an upstream confirmation expiry and single-use policy, supported
-  user-mediated challenges, delivery reconciliation and requester classification.
+- [ ] Qualify upstream confirmation expiry and single use, the newer
+  signup and confirmation forms, additional challenges, delivery reconciliation
+  and requester classification.
   The local journal blocks identical attempts by participating clients. Provider
   acceptance and archive cutover remain open.

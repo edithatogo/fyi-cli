@@ -15,25 +15,32 @@ fn requester_session_defaults_to_read_only_and_never_echoes_input() {
     writeln!(input, "{{\"action\":\"register\",\"name\":\"Fictional\",\"email\":\"fixture@example.invalid\",\"password\":\"fictional-secret-value\",\"authorize\":true}}").unwrap();
     writeln!(input, "{{\"action\":\"confirm\",\"confirmation_url\":\"https://source.invalid/c/fictional-token-value\",\"authorize\":true}}").unwrap();
     writeln!(input, "{{\"action\":\"commit\",\"authorize\":false}}").unwrap();
+    writeln!(input, "{{\"action\":\"finish_login\",\"code\":\"042618\"}}").unwrap();
     drop(input);
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
-    assert_eq!(stdout.lines().count(), 3);
+    assert_eq!(stdout.lines().count(), 4);
     assert!(stdout
         .lines()
         .take(2)
         .all(|line| line.contains("requester writes are disabled")));
     assert!(stdout
         .lines()
-        .last()
+        .nth(2)
         .unwrap()
         .contains("explicit authorization is required"));
+    assert!(stdout
+        .lines()
+        .last()
+        .unwrap()
+        .contains("session is required"));
     for secret in [
         "fictional-secret-value",
         "fictional-token-value",
         "fixture@example.invalid",
+        "042618",
     ] {
         assert!(!stdout.contains(secret));
         assert!(!stderr.contains(secret));
