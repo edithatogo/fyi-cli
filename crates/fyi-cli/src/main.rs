@@ -260,11 +260,11 @@ pub enum Commands {
         #[arg(long, requires = "shared_rate_limit_db", value_parser = parse_interval)]
         minimum_interval_seconds: Option<std::time::Duration>,
     },
-    #[command(about = "Acquire one public request resource with receipt-linked WACZ")]
+    #[command(about = "Acquire one public source resource with receipt-linked WACZ")]
     FetchSourceResource {
         /// Root-relative source path, constrained by the selected kind.
         path: String,
-        #[arg(long, value_parser = ["request-json", "request-page", "attachment"])]
+        #[arg(long, value_parser = ["request-json", "request-page", "attachment", "authority-feed"])]
         kind: String,
         #[arg(long, default_value = "https://fyi.org.nz")]
         base_url: String,
@@ -1084,6 +1084,7 @@ fn run_cli(
                     "request-json" => fyi_core::sync::SourceResourceKind::RequestJson,
                     "request-page" => fyi_core::sync::SourceResourceKind::RequestPage,
                     "attachment" => fyi_core::sync::SourceResourceKind::Attachment,
+                    "authority-feed" => fyi_core::sync::SourceResourceKind::AuthorityFeed,
                     _ => return Err("unsupported source resource kind".into()),
                 };
                 client.validate_path(path, kind)?;

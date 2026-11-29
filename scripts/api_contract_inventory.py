@@ -538,8 +538,8 @@ def render_markdown(inventory: dict[str, Any]) -> str:
         "Deployed source acceptance and other platforms remain unverified. |",
         "| Wayback receipt, WARC and WACZ | One offline fixture preserved the exact encoded "
         "entity and linked it to its verified receipt. Single-source captures also cover selected "
-        "request JSON, public pages and attachments. | Feed, push, live replay and downstream "
-        "archive shadow parity remain open. |",
+        "request JSON, public pages, attachments and authority feeds. | Bulk feed sync, push, "
+        "live replay and downstream archive shadow parity remain open. |",
         "",
         "## Pinned upstream versus current synthetic MCP fixture",
         "",

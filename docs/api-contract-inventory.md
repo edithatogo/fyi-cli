@@ -21,7 +21,7 @@ The experimental authority API records external requests and correspondence. It 
 | Requester submits a new request or follow-up | The core and CLI previewed and sent one fictional request and follow-up, with state and intercepted-mail checks. A private journal blocks repeat attempts across client restarts. | Delivery reconciliation, deployed providers and requester MCP tools remain open. |
 | Authority imports a request, correspondence or state | Rust/Python client and governed MCP paths have synthetic tests; the stock SDK also passed an isolated pinned upstream Rack scenario. | Explicit stock state updates are disabled until the server enforces an atomic condition; deployed compatibility is unverified. |
 | Response attachments | Synthetic multipart tests check size/path bounds, and the pinned upstream stored one fictional attachment with matching digest. MCP preparation binds SHA-256 and sends only matching attachment bytes; the requester CLI downloaded exact response attachment bytes. | Deployed source acceptance and other platforms remain unverified. |
-| Wayback receipt, WARC and WACZ | One offline fixture preserved the exact encoded entity and linked it to its verified receipt. Single-source captures also cover selected request JSON, public pages and attachments. | Feed, push, live replay and downstream archive shadow parity remain open. |
+| Wayback receipt, WARC and WACZ | One offline fixture preserved the exact encoded entity and linked it to its verified receipt. Single-source captures also cover selected request JSON, public pages, attachments and authority feeds. | Bulk feed sync, push, live replay and downstream archive shadow parity remain open. |
 
 ## Pinned upstream versus current synthetic MCP fixture
 

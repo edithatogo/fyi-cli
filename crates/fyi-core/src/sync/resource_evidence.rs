@@ -1,4 +1,4 @@
-//! Bounded public JSON, page and attachment acquisitions with receipt-linked archives.
+//! Bounded public resource acquisitions with receipt-linked archives.
 
 use super::{
     preflight_sync_pull_evidence, DbPool, SourceHttpError, SyncClient, SyncPullEvidencePaths,
@@ -22,6 +22,7 @@ pub enum SourceResourceKind {
     RequestJson,
     RequestPage,
     Attachment,
+    AuthorityFeed,
 }
 
 impl SourceResourceKind {
@@ -30,12 +31,13 @@ impl SourceResourceKind {
             Self::RequestJson => "request-json",
             Self::RequestPage => "request-page",
             Self::Attachment => "attachment",
+            Self::AuthorityFeed => "authority-feed",
         }
     }
 
     fn max_bytes(self) -> u64 {
         match self {
-            Self::RequestJson | Self::RequestPage => 16 * 1024 * 1024,
+            Self::RequestJson | Self::RequestPage | Self::AuthorityFeed => 16 * 1024 * 1024,
             Self::Attachment => 50 * 1024 * 1024,
         }
     }
@@ -96,6 +98,13 @@ fn resource_url(base: &Url, path: &str, kind: SourceResourceKind) -> Result<Url>
             ensure!(
                 matches!(url.query(), None | Some("cookie_passthrough=1")),
                 "invalid attachment query"
+            );
+        }
+        SourceResourceKind::AuthorityFeed => {
+            let slug = url.path().strip_prefix("/feed/body/").unwrap_or("");
+            ensure!(
+                super::read_contract::is_source_slug(slug) && url.query().is_none(),
+                "invalid authority-feed path"
             );
         }
     }
@@ -284,6 +293,11 @@ mod tests {
                 "/request/fictional/response/5/attach/1/a.pdf",
                 b"%PDF\x00\xff".as_slice(),
             ),
+            (
+                SourceResourceKind::AuthorityFeed,
+                "/feed/body/fictional-agency",
+                b"<rss version=\"2.0\"><channel><title>Fictional agency</title><item><link>https://source.example.test/request/123</link></item></channel></rss>\n".as_slice(),
+            ),
         ] {
             let root =
                 tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
@@ -410,6 +424,25 @@ mod tests {
                     .is_err(),
                 "accepted {path}"
             );
+        }
+    }
+
+    #[test]
+    fn authority_feed_requires_one_canonical_slug() {
+        let client = SourceResourceEvidenceClient::new("https://source.example.test").unwrap();
+        let kind = SourceResourceKind::AuthorityFeed;
+        assert!(client
+            .validate_path("/feed/body/fictional-agency", kind)
+            .is_ok());
+        for path in [
+            "/feed/body/",
+            "/feed/body/fictional-agency/extra",
+            "/feed/body/fictional-agency?token=secret",
+            "/feed/body/fictional-agency#fragment",
+            "/feed/body/%66ictional-agency",
+            "//elsewhere.example.test/feed/body/fictional-agency",
+        ] {
+            assert!(client.validate_path(path, kind).is_err(), "accepted {path}");
         }
     }
 

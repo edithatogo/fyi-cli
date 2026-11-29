@@ -1,10 +1,9 @@
 # Public source-resource evidence
 
 `fetch-source-resource` acquires one explicitly selected, unauthenticated
-Alaveteli request JSON, page or attachment. It writes a raw entity, canonical result,
-acquisition receipt, WACZ and receipt-to-WARC link to fresh files. The command
-does not discover resources, access a requester session, submit forms or
-perform the legacy composite `capture` workflow.
+Alaveteli request JSON, page, attachment or authority feed. It writes a raw
+entity, canonical result, acquisition receipt, WACZ and receipt-to-WARC link
+to fresh files. The command acquires one source response.
 
 ```sh
 fyi-cli fetch-source-resource /request/example/response/5/attach/1/document.pdf \
@@ -21,15 +20,18 @@ fyi-cli verify-acquisition-receipt evidence/attachment-receipt.json \
 
 Request JSON paths have the form `/request/<url-title>.json`, and request-page
 paths have the form `/request/<url-title>`. In stock Alaveteli a numeric URL
-title is still a title, not a database request ID. Attachment paths must be
+title identifies the request by its public URL. Attachment paths must be
 under `/request/…/attach/…` or `/attachments/`; HTML attachment conversions
 are excluded. Only the attachment query `cookie_passthrough=1` is accepted,
-and query values are redacted in the receipt and WARC target URL. Paths must be
-root-relative and same-origin, without credentials, fragments, encoded path
+and query values are redacted in the receipt and WARC target URL. Use
+`--kind authority-feed /feed/body/<slug>` for a public authority feed. The slug
+accepts 1–128 ASCII letters, digits, hyphens or underscores. Feed capture
+retains the response as bytes without parsing XML or following entries. Paths
+must be root-relative and same-origin, without credentials, fragments, encoded path
 separators or traversal. The client requests identity encoding, does not decode
-response bodies, follow redirects, reuse cached responses or retry. Page bodies
-are limited to 16 MiB; attachment bodies to 50 MiB. Shared pacing is available
-through the existing filesystem SQLite limiter.
+response bodies, follow redirects, reuse cached responses or retry. JSON,
+page and feed bodies are limited to 16 MiB. Attachment bodies are limited to
+50 MiB. The filesystem SQLite limiter provides shared pacing.
 
 A complete response other than HTTP 200, including a redirect or unsolicited
 partial response, is retained as a failed receipt

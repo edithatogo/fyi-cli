@@ -211,13 +211,13 @@ fn fetch_archive_rejects_existing_and_database_sidecar_paths_before_io() {
 fn public_resource_rejects_unsafe_paths_and_database_aliases_before_io() {
     let workspace = Workspace::new();
     let database = workspace.0.join("pacing.db");
-    let invoke = |path: &str, link: &Path| {
+    let invoke = |kind: &str, path: &str, link: &Path| {
         Command::new(env!("CARGO_BIN_EXE_fyi-cli"))
             .args([
                 "fetch-source-resource",
                 path,
                 "--kind",
-                "attachment",
+                kind,
                 "--base-url",
                 "https://source.example.test",
             ])
@@ -241,12 +241,22 @@ fn public_resource_rejects_unsafe_paths_and_database_aliases_before_io() {
         "/attachments/../private",
         "/attachments/a?key=secret",
     ] {
-        let output = invoke(path, &workspace.0.join("link.json"));
+        let output = invoke("attachment", path, &workspace.0.join("link.json"));
         assert!(!output.status.success());
         assert!(!database.exists());
         assert!(fs::read_dir(&workspace.0).unwrap().next().is_none());
     }
-    let output = invoke("/attachments/a", &workspace.0.join("pacing.db-wal"));
+    let output = invoke(
+        "authority-feed",
+        "/feed/body/fictional-agency?key=secret",
+        &workspace.0.join("link.json"),
+    );
+    workspace.assert_preflight_error(&output, "invalid authority-feed path");
+    let output = invoke(
+        "attachment",
+        "/attachments/a",
+        &workspace.0.join("pacing.db-wal"),
+    );
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("archive paths overlap"));
     assert!(!database.exists());
