@@ -31,6 +31,11 @@ preserves the legacy event IDs and revisions. The new checkpoint records the
 identity scheme for subsequent runs. Resume with the new `--checkpoint`
 alone. Keep the original legacy snapshot, event log and checkpoint for rollback.
 
+The migrator preserves verified NZ backfill event source labels of the form
+`fyi-cli-real-backfill-<offset>`. It reads each label from the saved upsert
+after checking the legacy digest, then retains it in the Rust checkpoint for
+resumed, removed and restored events.
+
 In this mode a verified attachment sidecar needs its original `source_url` to
 derive the legacy attachment ID. The exporter keeps existing sidecar identities
 for ordinary Rust exports. The migrated attachment retains its verified WARC
