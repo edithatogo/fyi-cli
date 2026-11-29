@@ -31,6 +31,7 @@ preserves the legacy event IDs and revisions. The new checkpoint records the
 identity scheme for subsequent runs. Resume with the new `--checkpoint`
 alone. Keep the original legacy snapshot, event log and checkpoint for rollback.
 
-In this mode a verified attachment sidecar needs its original source URL to
-derive the legacy attachment ID. The exported sidecar locator remains private,
-and the attachment's verified WARC record ID is retained.
+In this mode a verified attachment sidecar needs its original `source_url` to
+derive the legacy attachment ID. The exporter keeps existing sidecar identities
+for ordinary Rust exports. The migrated attachment retains its verified WARC
+record ID and has a null public locator.

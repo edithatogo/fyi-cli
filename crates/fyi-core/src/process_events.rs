@@ -318,8 +318,8 @@ fn known_attachment_path_is_safe(path: &str) -> bool {
     false
 }
 
-fn attachment_locator(item: &Map<String, Value>) -> Result<Value, ProcessEventError> {
-    let raw = match item.get("url") {
+fn attachment_locator(url: Option<&Value>) -> Result<Value, ProcessEventError> {
+    let raw = match url {
         None | Some(Value::Null) => return Ok(Value::Null),
         Some(Value::String(raw)) if raw.is_empty() => return Ok(Value::Null),
         Some(Value::String(raw)) => raw,
@@ -595,7 +595,12 @@ fn export_with_checkpoint(
                     request_path.with_file_name("attachments.json"),
                 ));
             }
-            let locator = attachment_locator(item)?;
+            let source_url = if source_path == "attachments.json" && legacy_identity {
+                item.get("source_url").or_else(|| item.get("url"))
+            } else {
+                item.get("url")
+            };
+            let locator = attachment_locator(source_url)?;
             if attachments_output.is_some()
                 && legacy_identity
                 && source_path == "attachments.json"
@@ -612,7 +617,7 @@ fn export_with_checkpoint(
             let identity_locator = if source_path == "attachments.json" && !legacy_identity {
                 locator.get("uri").and_then(Value::as_str).unwrap_or("")
             } else {
-                item.get("url").and_then(Value::as_str).unwrap_or("")
+                source_url.and_then(Value::as_str).unwrap_or("")
             };
             let warc_record_id = attachment_warc_id(item, &row, source_path)?;
             attachments.push(json!({

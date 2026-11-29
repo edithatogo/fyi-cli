@@ -45,7 +45,20 @@ fn migrate_case_701_without_replacing_legacy_events() {
     let write_request = |value: &serde_json::Value| {
         fs::write(&request, serde_json::to_vec(value).unwrap()).unwrap();
     };
-    write_request(&fixture["request"]);
+    let mut captured_request = fixture["request"].clone();
+    let mut attachments = captured_request
+        .as_object_mut()
+        .unwrap()
+        .remove("attachments")
+        .unwrap();
+    let source_url = attachments[0]
+        .as_object_mut()
+        .unwrap()
+        .remove("url")
+        .unwrap();
+    let sidecar = store.join("attachments.json");
+    fs::write(&sidecar, serde_json::to_vec(&attachments).unwrap()).unwrap();
+    write_request(&captured_request);
     let legacy = root.join("legacy.json");
     let legacy_bytes = serde_json::to_vec(&fixture["checkpoint"]).unwrap();
     fs::write(&legacy, &legacy_bytes).unwrap();
@@ -85,6 +98,16 @@ fn migrate_case_701_without_replacing_legacy_events() {
         "legacy.ndjson",
     ];
     let at = "2026-01-05T00:00:00Z";
+    assert!(export(at, &[]).status.success());
+    let attachment_path = root.join("attachments.ndjson");
+    let native_attachment = fs::read(&attachment_path).unwrap();
+    attachments[0]["source_url"] = source_url;
+    fs::write(&sidecar, serde_json::to_vec(&attachments).unwrap()).unwrap();
+    assert!(export(at, &[]).status.success());
+    assert_eq!(fs::read(&attachment_path).unwrap(), native_attachment);
+    for name in ["continuation.json", "events.ndjson", "attachments.ndjson"] {
+        fs::remove_file(root.join(name)).unwrap();
+    }
     fs::copy(&legacy, root.join("continuation.json")).unwrap();
     let direct = export(at, &[]);
     assert!(!direct.status.success());
@@ -98,14 +121,14 @@ fn migrate_case_701_without_replacing_legacy_events() {
     assert!(!root.join("events.ndjson").exists());
     fs::write(&history, &historical_events).unwrap();
 
-    let mut changed = fixture["request"].clone();
+    let mut changed = captured_request.clone();
     changed["info_request_events"][0]["event_type"] = serde_json::json!("changed");
     write_request(&changed);
     let rejected = export(at, &migration_args);
     assert!(!rejected.status.success());
     assert!(!root.join("continuation.json").exists());
     assert!(!root.join("events.ndjson").exists());
-    write_request(&fixture["request"]);
+    write_request(&captured_request);
     let migrated = export(at, &migration_args);
     assert!(
         migrated.status.success(),
@@ -135,7 +158,7 @@ fn migrate_case_701_without_replacing_legacy_events() {
         read_json(&root.join("continuation.json"))["event_digests"],
         state["event_digests"]
     );
-    let mut removed = fixture["request"].clone();
+    let mut removed = captured_request.clone();
     removed["info_request_events"].as_array_mut().unwrap().pop();
     write_request(&removed);
     assert!(export(at, &[]).status.success());
@@ -145,7 +168,7 @@ fn migrate_case_701_without_replacing_legacy_events() {
     assert_eq!(deletion["revision"], 2);
     assert!(export(at, &[]).status.success());
     assert_eq!(fs::read(root.join("events.ndjson")).unwrap(), b"");
-    write_request(&fixture["request"]);
+    write_request(&captured_request);
     assert!(export(at, &[]).status.success());
     let restored = read_json(&root.join("events.ndjson"));
     assert_eq!(restored["event_id"], deletion["event_id"]);
