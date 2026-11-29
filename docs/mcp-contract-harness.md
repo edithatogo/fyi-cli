@@ -441,6 +441,10 @@ The acceptance checklist and exact closure dependencies are maintained in the
 existing track's `acceptance-evidence.md`. No archived or release-ready status
 is inferred from a green local unit suite.
 
+The current compatibility jobs use the CPython patch pinned in
+`.python-version` and the hash-locked SDK environment. The runner verifies the
+actual interpreter before building either Rust toolchain.
+
 ## Normative references
 
 - [MCP 2025-06-18 lifecycle](https://modelcontextprotocol.io/specification/2025-06-18/basic/lifecycle)

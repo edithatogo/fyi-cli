@@ -105,10 +105,20 @@ outputs. Changing only those labels in diagnostic copies isolated the mismatch.
 Rust checkpoint `9c99087` retained the verified labels, event IDs and revisions
 and emitted zero events at migration and resume. The legacy exporter emitted
 zero events when resumed from a rollback copy. The retained files and rebuilt
-original checkpoint remained byte-identical. Tests used network denial and
-kept the raw source data in private scratch storage.
+original checkpoint remained byte-identical. With the original archive revision
+label, all five process projection tables matched the retained build. Tests used
+network denial and kept the raw source data in private scratch storage.
 
-The live capture used the historical legacy client. The current Rust client
-still needs separately authorized hosted smoke, acquisition receipt acceptance,
-and expanded NZ shadow coverage including attachments and queue state.
+## Authorized NZ public read
+
+On 29 November, the Rust CLI built from `cc7eaff` made one operator-authorized
+anonymous request for a public request JSON from `fyi.org.nz`. It returned
+HTTP 200 and saved 2,386 response bytes. The offline Rust verifier checked the
+raw response, result, receipt and WACZ linkage. An independent WARC reader
+confirmed that the one response record held the exact saved bytes and used the
+record ID bound to the receipt. The captured records and their local receipts
+remain private.
+
+Hosted discovery, Internet Archive CDX/replay, and wider NZ shadow coverage
+including attachments and queue state remain open.
 `archive_cutover_allowed=false`.

@@ -164,6 +164,20 @@ class CompatibilityEvidenceTests(unittest.TestCase):
         assert result["status"] == "failed"
         assert result["error"] == "synthetic command failure"
 
+    def test_pinned_python_reaches_compiler_selection(self) -> None:
+        with (
+            patch.object(compatibility, "toolchain_for", side_effect=ValueError("compiler selected")),
+            pytest.raises(ValueError, match="compiler selected"),
+        ):
+            compatibility.run_contracts("current", self.root)
+
+    def test_different_python_patch_is_rejected(self) -> None:
+        with (
+            patch.object(compatibility.platform, "python_version", return_value="3.15.1"),
+            pytest.raises(ValueError, match="CPython 3.15.2"),
+        ):
+            compatibility.run_contracts("current", self.root)
+
 
 class CompatibilitySourceIdentityTests(unittest.TestCase):
     """A compatibility pass must belong to committed executable/test inputs."""

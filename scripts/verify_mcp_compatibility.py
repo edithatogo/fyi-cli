@@ -3,8 +3,8 @@
 The SDK cases exercise stdio only: local reads, schema rejection, write preparation
 and denial, and startup/restart recovery. They do not qualify source transports,
 HTTP clients, platform ACLs, or remote writes. Prepare locked dependencies before
-running; every Cargo invocation here is offline. The existing required Python
-3.15.2 suite remains separate from this additional Python 3.12 client matrix.
+running; every Cargo invocation here is offline. The stdio matrix uses the
+same CPython pin as the required Python suite.
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ SOURCE_INPUT_SCOPE = (
     "rust-toolchain.toml",
     ".cargo",
     ".gitattributes",
+    ".python-version",
     "crates",
     "scripts",
     "tests",
@@ -203,8 +204,9 @@ def verify_clean_source(git: str, environment: dict[str, str], root: Path = ROOT
 def run_contracts(label: str, output: Path) -> dict[str, object]:
     """Build the selected compiler's binary and verify real Rust and SDK clients."""
     output.mkdir(parents=True, exist_ok=True)
-    if sys.version_info[:2] != (3, 12) or sys.implementation.name != "cpython":
-        message = "This additional compatibility cell requires CPython 3.12"
+    required_python = (ROOT / ".python-version").read_text(encoding="utf-8").strip()
+    if platform.python_version() != required_python or sys.implementation.name != "cpython":
+        message = f"This compatibility cell requires CPython {required_python}"
         raise ValueError(message)
     toolchain = toolchain_for(label)
     sdk_version = version("mcp")

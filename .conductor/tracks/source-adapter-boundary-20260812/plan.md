@@ -234,6 +234,9 @@ Both runs used the same fixture with network access denied.
     [Retained real-source evidence](offline-archive-seed-20261127.md#retained-nz-live-capture)
 - [ ] Record authorized, bounded hosted smoke for live Alaveteli discovery
   and capture and one Internet Archive CDX/replay record.
+  - [x] Verify one authorized anonymous NZ request JSON read at Rust CLI
+    `cc7eaff`, including the saved response, result, receipt and WACZ.
+    [NZ public read](offline-archive-seed-20261127.md#authorized-nz-public-read)
 - [ ] Verify NZ shadow parity for queues, captures, events, attachments,
   revisions, receipts and checkpoints. Qualify rollback before removing
   legacy transports. [Downstream parity gate](https://github.com/edithatogo/fyi-archive/issues/378)
