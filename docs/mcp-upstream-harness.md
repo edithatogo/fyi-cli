@@ -77,8 +77,8 @@ example and ordinary verifier offline under a network-denying sandbox:
 ```
 
 This proves a CLI acquisition receipt for one isolated authority read. The
-MCP read continues to return provenance, not an acquisition receipt. IPC does
-not establish deployed HTTP or TLS behavior.
+separate MCP stock SDK fixture verifies the optional receipt returned by
+`remote_get_request`. Deployed HTTP and TLS behavior remain unqualified.
 
 ## Stock authority handler fixture — 2026-11-22
 

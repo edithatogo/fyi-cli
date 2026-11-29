@@ -2149,6 +2149,10 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "include_receipt": {
+            "description": "Perform a fresh bounded read and return a verified acquisition receipt.",
+            "type": "boolean"
+          },
           "instance_id": {
             "maxLength": 64,
             "minLength": 1,
@@ -2172,6 +2176,10 @@
           {
             "additionalProperties": false,
             "properties": {
+              "acquisition_receipt": {
+                "description": "Verified acquisition-receipt v1 for the complete fresh response.",
+                "type": "object"
+              },
               "instance_id": {
                 "type": "string"
               },

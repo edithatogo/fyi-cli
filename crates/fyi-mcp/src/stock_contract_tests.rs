@@ -200,13 +200,27 @@ async fn stock_fixture_exercises_five_mcp_cases_and_write_guards_without_network
                 &policy,
                 &gate,
                 "remote_get_request",
-                json!({"instance_id":"synthetic", "request_id":7001}),
+                json!({"instance_id":"synthetic", "request_id":7001, "include_receipt":true}),
             )
             .await;
             assert_eq!(
                 result["structuredContent"]["request"]["body"],
                 "Synthetic request"
             );
+            let content = &result["structuredContent"];
+            let receipt = &content["acquisition_receipt"];
+            fyi_core::acquisition_receipts::verify_receipt(receipt).unwrap();
+            fyi_core::acquisition_receipts::verify_receipt_raw_bytes(
+                receipt,
+                case["exchanges"][0]["json"].to_string().as_bytes(),
+            )
+            .unwrap();
+            fyi_core::acquisition_receipts::verify_receipt_result_bytes(
+                receipt,
+                &fyi_core::acquisition_receipts::canonical_json_bytes(&content["request"]).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(receipt["totals"]["requests"], 1);
             assert!(!result.to_string().contains(KEY));
         } else {
             let (tool, mut args) = match id {

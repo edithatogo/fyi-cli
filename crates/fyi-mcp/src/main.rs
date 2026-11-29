@@ -1501,6 +1501,10 @@ fn remote_tool_definition(name: &str, description: &str) -> Value {
         "remote_get_request" => {
             properties["request_id"] =
                 json!({"type": "integer", "minimum": 1, "maximum": i64::MAX});
+            properties["include_receipt"] = json!({
+                "type": "boolean",
+                "description": "Perform a fresh bounded read and return a verified acquisition receipt."
+            });
             required.push("request_id");
         }
         "remote_list_authorities" => {
@@ -1626,6 +1630,10 @@ fn remote_output_schema(name: &str) -> Value {
         "remote_get_request" => {
             properties["request"] =
                 request_schema("The remote request returned by the source adapter.");
+            properties["acquisition_receipt"] = json!({
+                "type": "object",
+                "description": "Verified acquisition-receipt v1 for the complete fresh response."
+            });
             required.push("request");
         }
         "remote_list_authorities" => {

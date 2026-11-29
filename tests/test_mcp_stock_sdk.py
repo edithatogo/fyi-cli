@@ -107,10 +107,18 @@ def test_stock_fixture_through_official_sdk(
                 if case_id == "request_complete":
                     result = await session.call_tool(
                         "remote_get_request",
-                        {"instance_id": "synthetic", "request_id": 7001},
+                        {"instance_id": "synthetic", "request_id": 7001, "include_receipt": True},
                     )
                     assert not result.isError
-                    assert result.structuredContent["request"]["body"] == "Synthetic request"
+                    request = result.structuredContent["request"]
+                    receipt = result.structuredContent["acquisition_receipt"]
+                    assert request["body"] == "Synthetic request"
+                    assert receipt["totals"]["requests"] == 1
+                    canonical_request = json.dumps(
+                        request, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+                    ) + "\n"
+                    digest = hashlib.sha256(canonical_request.encode()).hexdigest()
+                    assert receipt["result"]["sha256"] == digest
                     return
                 if case_id == "create":
                     tool = "remote_create_request"

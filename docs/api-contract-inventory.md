@@ -15,13 +15,13 @@ The experimental authority API records external requests and correspondence. It 
 | Capability | Current evidence | Remaining gap |
 | --- | --- | --- |
 | Public reads, search, authorities and feeds | Rust and Python paths and synthetic read fixtures exist. | Qualify each selected deployment, response shape, credentials and completeness. |
-| Authority API request read | The explicit Rust library and CLI authority profile use `k` and `request_text`; the CLI saved and verified raw/result/receipt digests against the pinned application over pipes. The opt-in MCP handler consumes the same stock read profile. | Deployed HTTP/TLS and deployment-specific requester sessions are not qualified; MCP returns provenance, not an acquisition receipt. |
+| Authority API request read | The explicit Rust library and CLI authority profile use `k` and `request_text`; the CLI saved and verified raw/result/receipt digests against the pinned application over pipes. The MCP handler supports an optional verified acquisition receipt for a fresh read. | Deployed HTTP/TLS and deployment-specific sessions remain unqualified. |
 | Register and confirm an account | Upstream web routes and controller tests are documented; Rust core and CLI passed an isolated fictional signup and confirmation. | Pinned upstream accepted a confirmation link again in a fresh session; expiry, deployed providers and MCP requester tools remain open. |
 | Login, challenges and logout | The isolated core and CLI journey verified login, logout and rejected sessions. | Unsupported challenges stop the client; MFA, expiry and deployment-specific session behavior remain unqualified. |
-| Requester submits a new request or follow-up | The core and CLI previewed and sent one fictional request and follow-up, with state and intercepted-mail checks. | No live delivery, durable cross-process idempotency or requester MCP tools are proven. |
+| Requester submits a new request or follow-up | The core and CLI previewed and sent one fictional request and follow-up, with state and intercepted-mail checks. A private journal blocks repeat attempts across client restarts. | Delivery reconciliation, deployed providers and requester MCP tools remain open. |
 | Authority imports a request, correspondence or state | Rust/Python client and governed MCP paths have synthetic tests; the stock SDK also passed an isolated pinned upstream Rack scenario. | Explicit stock state updates are disabled until the server enforces an atomic condition; deployed compatibility is unverified. |
 | Response attachments | Synthetic multipart tests check size/path bounds, and the pinned upstream stored one fictional attachment with matching digest. MCP preparation binds SHA-256 and sends only matching attachment bytes; the requester CLI downloaded exact response attachment bytes. | Deployed source acceptance and other platforms remain unverified. |
-| Wayback receipt, WARC and WACZ | One offline fixture preserved the exact encoded entity and linked it to its verified receipt. | Other source commands, attachments, live replay and downstream archive shadow parity remain open. |
+| Wayback receipt, WARC and WACZ | One offline fixture preserved the exact encoded entity and linked it to its verified receipt. Single-source captures also cover selected request JSON, public pages and attachments. | Feed, push, live replay and downstream archive shadow parity remain open. |
 
 ## Pinned upstream versus current synthetic MCP fixture
 
@@ -55,7 +55,7 @@ The separate `tests/fixtures/remote_mcp/upstream-stock-v1.json` contains the pin
 - **closed** `rust_sync_client`: HTTP 401/403/404/429/5xx responses are covered by mocked non-secret error contract tests.
 - **closed** `rust_sync_client`: Malformed JSON, missing required fields, and unexpected optional fields are covered by regression tests.
 - **medium** `rust_cli_sync_surface`: Push cannot yet produce an acquisition receipt. Local register-request does not submit or create a user account.
-- **high** `rust_requester_session`: Pinned upstream accepts confirmation-link replay in a fresh session. Provider challenges, deployed HTTP/TLS, durable idempotency and MCP requester workflows remain unqualified.
+- **high** `rust_requester_session`: Pinned upstream accepts confirmation-link replay in a fresh session. Provider challenges, delivery reconciliation, deployed HTTP/TLS and MCP requester workflows remain unqualified.
 - **high** `rust_mcp_sync_surface`: The stock profile has passed one isolated pinned upstream Rack scenario; explicit stock state changes are disabled until server-enforced atomicity exists. Deployed instances, HTTP transport and requester MCP sessions remain unqualified.
 - **high** `legacy_python_api`: Python's mocked disclosure API requests follow the online prose's `json` field, not the pinned controller's named parameters; no live deployment is qualified.
 - **closed** `legacy_python_api`: Authority `k` is redacted from the covered URL, structured metadata and legacy HTTP error paths; source compatibility and complete credential handling remain separate gaps.

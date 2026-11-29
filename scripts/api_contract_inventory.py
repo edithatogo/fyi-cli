@@ -415,7 +415,7 @@ def build_contract_inventory(repo_root: Path) -> dict[str, Any]:
             "risk": "high",
             "gap": (
                 "Pinned upstream accepts confirmation-link replay in a fresh session. "
-                "Provider challenges, deployed HTTP/TLS, durable idempotency and MCP "
+                "Provider challenges, delivery reconciliation, deployed HTTP/TLS and MCP "
                 "requester workflows remain unqualified."
             ),
         },
@@ -514,9 +514,8 @@ def render_markdown(inventory: dict[str, Any]) -> str:
         "| Authority API request read | The explicit Rust library and CLI authority profile "
         "use `k` and `request_text`; the CLI saved and verified raw/result/receipt "
         "digests against the pinned application over pipes. "
-        "The opt-in MCP handler consumes the same stock read profile. | "
-        "Deployed HTTP/TLS and deployment-specific requester sessions are not qualified; "
-        "MCP returns provenance, not an acquisition receipt. |",
+        "The MCP handler supports an optional verified acquisition receipt for a fresh read. | "
+        "Deployed HTTP/TLS and deployment-specific sessions remain unqualified. |",
         "| Register and confirm an account | Upstream web routes and controller tests are "
         "documented; Rust core and CLI passed an isolated fictional signup and "
         "confirmation. | Pinned upstream accepted a confirmation link again in a fresh "
@@ -525,8 +524,9 @@ def render_markdown(inventory: dict[str, Any]) -> str:
         "login, logout and rejected sessions. | Unsupported challenges stop the client; "
         "MFA, expiry and deployment-specific session behavior remain unqualified. |",
         "| Requester submits a new request or follow-up | The core and CLI previewed and sent "
-        "one fictional request and follow-up, with state and intercepted-mail checks. | "
-        "No live delivery, durable cross-process idempotency or requester MCP tools are proven. |",
+        "one fictional request and follow-up, with state and intercepted-mail checks. A private "
+        "journal blocks repeat attempts across client restarts. | "
+        "Delivery reconciliation, deployed providers and requester MCP tools remain open. |",
         "| Authority imports a request, correspondence or state | Rust/Python client and governed "
         "MCP paths have synthetic tests; the stock SDK also passed an isolated pinned "
         "upstream Rack scenario. | Explicit stock state updates are disabled until the "
@@ -537,8 +537,9 @@ def render_markdown(inventory: dict[str, Any]) -> str:
         "the requester CLI downloaded exact response attachment bytes. | "
         "Deployed source acceptance and other platforms remain unverified. |",
         "| Wayback receipt, WARC and WACZ | One offline fixture preserved the exact encoded "
-        "entity and linked it to its verified receipt. | Other source commands, attachments, "
-        "live replay and downstream archive shadow parity remain open. |",
+        "entity and linked it to its verified receipt. Single-source captures also cover selected "
+        "request JSON, public pages and attachments. | Feed, push, live replay and downstream "
+        "archive shadow parity remain open. |",
         "",
         "## Pinned upstream versus current synthetic MCP fixture",
         "",

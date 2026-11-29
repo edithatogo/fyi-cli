@@ -1,8 +1,9 @@
 //! A single public request acquisition with complete response evidence.
 
 use super::{
-    preflight_sync_pull_evidence, AlaveteliRequest, DbPool, FetchedRequestEvidence,
-    SourceHttpError, SyncClient, SyncPullEvidencePaths,
+    preflight_sync_pull_evidence, AlaveteliRequest, CacheStatus, DbPool, FetchedRequestEvidence,
+    ReadLimits, ReadProvenance, SourceFailureKind, SourceHttpError, SourceRead, SourceReadError,
+    SyncClient, SyncPullEvidencePaths,
 };
 use crate::acquisition_receipts::{
     canonical_json_bytes, verify_receipt, verify_receipt_raw_bytes, verify_receipt_result_bytes,
@@ -235,7 +236,7 @@ impl RequestEvidenceClient {
             )?;
         }
         let observed = self
-            .observe_profile_using(request_id, authority_key, execute)
+            .observe_profile_using(request_id, authority_key, MAX_RESPONSE_BYTES, execute)
             .await?;
         if let (Some(key), Some(_)) = (authority_key, archive) {
             let url = super::read_contract::upstream_authority_request_url(
@@ -308,18 +309,61 @@ impl RequestEvidenceClient {
         })
     }
 
+    /// Return a fresh bounded request and its verified receipt through an
+    /// existing read client's policy, pacing and transport configuration.
+    pub async fn read_with_receipt(
+        source: &SyncClient,
+        request_id: i64,
+        authority_key: Option<&str>,
+        limits: &ReadLimits,
+    ) -> Result<(SourceRead<AlaveteliRequest>, Value)> {
+        if limits.max_bytes == 0 || limits.max_duration.is_zero() {
+            return Err(SourceReadError::new(SourceFailureKind::Validation).into());
+        }
+        let evidence = Self::from_sync_client(source)?;
+        let budget = source.middleware.lock().await.guardrails.snapshot();
+        let remaining =
+            Duration::from_millis(budget.max_runtime_ms.saturating_sub(budget.elapsed_ms));
+        if remaining.is_zero() {
+            return Err(SourceReadError::new(SourceFailureKind::Guardrail).into());
+        }
+        let observed = tokio::time::timeout(
+            limits.max_duration.min(remaining),
+            evidence.observe_profile_using(
+                request_id,
+                authority_key,
+                limits.max_bytes.min(MAX_RESPONSE_BYTES),
+                |request| evidence.client.execute_guarded_request(request),
+            ),
+        )
+        .await
+        .map_err(|_| SourceReadError::new(SourceFailureKind::Timeout))??;
+        let read = SourceRead {
+            value: observed.outcome?,
+            provenance: ReadProvenance {
+                retrieved_at: observed.retrieved_at,
+                cache_status: CacheStatus::Miss,
+                source_status: observed.status,
+                response_bytes: observed.raw.len() as u64,
+            },
+        };
+        Ok((read, observed.receipt))
+    }
+
     async fn observe_using<F, Fut>(&self, request_id: i64, execute: F) -> Result<RequestObservation>
     where
         F: FnOnce(reqwest::Request) -> Fut,
         Fut: Future<Output = Result<(reqwest::Response, Url)>>,
     {
-        self.observe_profile_using(request_id, None, execute).await
+        self.observe_profile_using(request_id, None, MAX_RESPONSE_BYTES, execute)
+            .await
     }
 
     async fn observe_profile_using<F, Fut>(
         &self,
         request_id: i64,
         authority_key: Option<&str>,
+        max_response_bytes: u64,
         execute: F,
     ) -> Result<RequestObservation>
     where
@@ -352,13 +396,14 @@ impl RequestEvidenceClient {
                     .http
                     .get(url.clone())
                     .header(header::ACCEPT_ENCODING, "identity"),
-                Some(MAX_RESPONSE_BYTES),
+                Some(max_response_bytes),
                 false,
                 "request_evidence",
                 execute,
             )
             .await
-            .map_err(|_| anyhow!("request source exchange incomplete; no receipt was published"))?;
+            .map_err(super::read_contract::safe_source_error)
+            .context("request source exchange incomplete; no receipt was published")?;
         ensure!(
             response.final_url == url,
             "request response URL differs from its request; no receipt was published"
@@ -400,12 +445,11 @@ impl RequestEvidenceClient {
                 super::read_contract::parse_upstream_authority_request(&response.body, request_id)?
             } else {
                 serde_json::from_slice(&response.body)
-                    .map_err(|_| anyhow!("invalid public request JSON"))?
+                    .map_err(|_| SourceReadError::new(SourceFailureKind::MalformedPayload))?
             };
-            ensure!(
-                request.id == request_id,
-                "upstream request identifier does not match requested ID"
-            );
+            if request.id != request_id {
+                return Err(SourceReadError::new(SourceFailureKind::MalformedPayload).into());
+            }
             Ok(request)
         })();
         let projection = match &outcome {
@@ -438,7 +482,7 @@ impl RequestEvidenceClient {
             "schema": "urn:fyi-cli:acquisition-receipt", "schema_version": "1.0.0",
             "command": "fetch-request", "adapter": {"id": adapter_id, "version": env!("CARGO_PKG_VERSION")},
             "source": {"url": safe_url.as_str()},
-            "request_bounds": {"request_id": request_id, "max_response_bytes": MAX_RESPONSE_BYTES, "redirects": 0, "retries": 0},
+            "request_bounds": {"request_id": request_id, "max_response_bytes": max_response_bytes, "redirects": 0, "retries": 0},
             "started_at": started, "completed_at": crate::time_util::now_rfc3339_millis_z(),
             "status": if outcome.is_ok() { "succeeded" } else { "failed" },
             "responses": [{"url": safe_url.as_str(), "status": status.as_u16(), "bytes": raw.len(), "sha256": sha256_hex(&raw), "attempts": 1, "retry_delays_seconds": []}],

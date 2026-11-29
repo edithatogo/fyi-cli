@@ -26,7 +26,7 @@ every call also checks that its specific instance enables the capability.
 | `remote_health` | None | One bounded GET to the request API; failures retain their typed status | None |
 | `remote_version` | None | One version GET | None |
 | `remote_search_requests` | `query`, optional `limit` (1–50; default 10) | One bounded search GET | None |
-| `remote_get_request` | Positive `request_id` | One request GET; returned ID must match | None |
+| `remote_get_request` | Positive `request_id`, optional `include_receipt` (default `false`) | One request GET; returned ID must match | None |
 | `remote_list_authorities` | Optional `filter`, `limit` (1–200; default 50) | One authority-list GET; filtering and limit apply to the parsed result | None |
 | `remote_discover_authority_feeds` | `authority_slug` | No source request; constructs the canonical `/feed/body/<slug>` route | None |
 | `remote_plan_authority_feed` | `authority_slug`, optional `limit` (1–200; default 50) | One bounded RSS/Atom feed GET | None |
@@ -105,12 +105,15 @@ and `source_status: 304`, and counts only newly downloaded entity bytes
 (normally zero). It is not represented as a new acquisition of the cached body.
 A 304 without a matching cached representation/validator fails closed.
 The stock authority request read does not use validator caching: it makes a
-fresh no-redirect request and reports a cache miss. MCP provenance is not an
-acquisition receipt; receipt publication remains with the documented CLI
-evidence path. One fictional CLI authority read has been exercised against
-the pinned Alaveteli Rack application over isolated pipes, with its raw bytes,
-canonical result and acquisition receipt independently verified; this does not
-add receipt publication to the MCP response.
+fresh no-redirect request and reports a cache miss.
+
+Set `include_receipt` to `true` on `remote_get_request` to receive an
+`acquisition_receipt` alongside the request and provenance. The server makes a
+fresh bounded GET and verifies the receipt against the exact response bytes and
+the canonical request JSON before returning it. The authority key is redacted
+from the receipt. A failed or incomplete read returns a tool error. The MCP
+call writes no files. Use the documented CLI evidence path when you need saved
+response bytes or WACZ packaging.
 
 Feed discovery has no downloaded representation: its timestamp is the time the
 local route plan was generated, `cache_status` is `not_applicable`, status is

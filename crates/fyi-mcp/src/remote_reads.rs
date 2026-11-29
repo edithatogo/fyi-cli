@@ -1,7 +1,7 @@
 //! Read-only MCP adapters. Network, cache and feed parsing remain in SyncClient.
 
 use super::*;
-use fyi_core::sync::{ReadLimits, ReadProvenance, SourceRead};
+use fyi_core::sync::{ReadLimits, ReadProvenance, RequestEvidenceClient, SourceRead};
 
 pub(super) async fn read(
     policy: &RemoteMcpPolicy,
@@ -123,6 +123,22 @@ pub(super) async fn read(
             }
             RemoteOperation::GetRequest => {
                 let id = request_id.expect("request ID validated before admission");
+                if arguments.get("include_receipt").and_then(Value::as_bool) == Some(true) {
+                    let (read, receipt) = RequestEvidenceClient::read_with_receipt(
+                        &client,
+                        id,
+                        authority_key.as_deref(),
+                        &limits,
+                    )
+                    .await?;
+                    return Ok(with_source(read, instance_id, |request| {
+                        json!({
+                            "instance_id": instance_id,
+                            "request": request,
+                            "acquisition_receipt": receipt
+                        })
+                    }));
+                }
                 let read = if let Some(key) = &authority_key {
                     client
                         .fetch_upstream_authority_request_read(id, key, &limits)
