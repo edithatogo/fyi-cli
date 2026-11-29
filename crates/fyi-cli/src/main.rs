@@ -5,7 +5,7 @@ use fyi_core::deadlines::{
 };
 use fyi_core::federation::list_federated_summaries;
 use fyi_core::jurisdiction::InstanceRegistry;
-use fyi_core::process_events::export_process_events;
+use fyi_core::process_events::{export_process_events, migrate_legacy_process_checkpoint};
 use fyi_core::provenance::{append_record, verify_chain, verify_chain_with_payloads};
 use fyi_core::search::{InMemorySearchIndex, SearchDocument, SearchIndex};
 use fyi_core::security::{
@@ -461,6 +461,12 @@ pub enum Commands {
         checkpoint: Option<String>,
         #[arg(long)]
         attachments_output: Option<String>,
+        /// Read a legacy Python checkpoint and verify it against saved events.
+        #[arg(long, requires_all = ["legacy_events", "checkpoint"])]
+        legacy_checkpoint: Option<String>,
+        /// Saved NDJSON event rows for the legacy checkpoint's active events.
+        #[arg(long, requires = "legacy_checkpoint")]
+        legacy_events: Option<String>,
     },
     #[command(about = "Show current loaded settings")]
     ShowSettings {
@@ -1180,14 +1186,32 @@ fn run_cli(
             captured_at,
             checkpoint,
             attachments_output,
+            legacy_checkpoint,
+            legacy_events,
         } => {
-            let result = export_process_events(
-                Path::new(&derived_dir),
-                Path::new(&output),
-                captured_at,
-                checkpoint.as_deref().map(Path::new),
-                attachments_output.as_deref().map(Path::new),
-            );
+            let derived_dir = Path::new(derived_dir);
+            let output = Path::new(output);
+            let attachments_output = attachments_output.as_deref().map(Path::new);
+            let result = match (legacy_checkpoint, legacy_events, checkpoint) {
+                (Some(legacy_checkpoint), Some(legacy_events), Some(checkpoint)) => {
+                    migrate_legacy_process_checkpoint(
+                        derived_dir,
+                        output,
+                        captured_at,
+                        Path::new(checkpoint),
+                        attachments_output,
+                        Path::new(legacy_checkpoint),
+                        Path::new(legacy_events),
+                    )
+                }
+                _ => export_process_events(
+                    derived_dir,
+                    output,
+                    captured_at,
+                    checkpoint.as_deref().map(Path::new),
+                    attachments_output,
+                ),
+            };
             match result {
                 Ok(summary) => println!(
                     "{}",

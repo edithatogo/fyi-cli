@@ -58,3 +58,27 @@ The wider NZ shadow, production rollback, release pinning and separately
 authorised hosted reads remain open. `archive_cutover_allowed=false`.
 [Integration gates](plan.md#integration) ·
 [Archive shadow gate](https://github.com/edithatogo/fyi-archive/issues/378)
+
+## Legacy checkpoint migration
+
+On 29 November 2026, FYI CLI checkpoint `2689dd8` preserved the three case 701
+legacy event IDs and revisions by verifying their saved event rows against both
+the legacy checkpoint digests and the Rust projection. Migration and a second
+export with a new capture time each emitted zero events. A later removal and
+restoration used the same ID at revisions 2 and 3. A modified event log,
+changed source snapshot and direct reuse of the recognised Python checkpoint
+were rejected before output. The original checkpoint and event log stayed
+byte-identical.
+
+The merged archive importer verified all three captures and produced its normal
+sidecar. That sidecar lacks the URL needed to derive the legacy attachment ID.
+The exporter rejected attachment publication. Adding the already verified URL
+in a scratch copy preserved the legacy ID, the 32-byte size and the WARC record
+ID while withholding the public locator. The archive importer still needs to
+retain that URL privately for migrated exports. Byte accounting and wider shadow
+parity remain open. `archive_cutover_allowed=false`.
+
+Three CLI tests, nine core exporter tests, all 21 archive handoff tests,
+strict Clippy, Rustfmt and the CLI and Conductor contracts passed locally.
+Test networking was denied. The case 701 migration report SHA-256 is
+`90246bfcb947dd3dfa81b7ef2622c0f22d1dbb094a1a6624e986b6faa1a36c89`.

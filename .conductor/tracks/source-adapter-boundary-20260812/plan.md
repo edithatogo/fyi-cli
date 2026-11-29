@@ -208,11 +208,12 @@ Both runs used the same fixture with network access denied.
   Reconcile event and attachment identities, legacy attachment capture and
   seed byte accounting. Qualify checkpoint migration without emitting false
   deletions before broadening the shadow. [Case 701 differences](offline-archive-seed-20261127.md#offline-shadow-comparison)
-  The separate checkpoint migration branch at `2689dd8` preserved all three
-  legacy event identities and revisions on case 701 and emitted zero events on
-  resume. Downstream import must retain the attachment URL from the verified
-  receipt before the equivalent attachment identity can be reproduced without
-  enriching the sidecar by hand. Evidence checkpoint `bcf9a7a`.
+  - [x] Migrate the case 701 legacy event checkpoint with independently saved
+    event rows. Preserve event IDs and revisions, require matching source data,
+     and retain the untouched legacy checkpoint for rollback. PR #521 merged as
+     `0f8bd7f`. The private sidecar URL preserves the legacy attachment ID and
+     leaves ordinary Rust export IDs stable.
+    [Migration evidence](offline-archive-seed-20261127.md#legacy-checkpoint-migration)
 - [ ] Record authorized, bounded hosted smoke for live Alaveteli discovery
   and capture and one Internet Archive CDX/replay record.
 - [ ] Verify NZ shadow parity for queues, captures, events, attachments,

@@ -1,0 +1,140 @@
+{
+  "attachment": {
+    "attachment_id": "urn:fyi:nz-fyi:request:701:attachment:dbc4448ae805ca34d09cc02bc352f754405f1a91198456ee607e4ec64af5800e",
+    "byte_size": null,
+    "content_type": "text/plain",
+    "locator": {
+      "uri": "https://source.invalid/attachments/seed-record.txt"
+    },
+    "logical_request_id": "urn:fyi:nz-fyi:request:701",
+    "provenance": {
+      "captured_at": "2026-01-04T00:00:00Z",
+      "source_path": ""
+    },
+    "schema_version": "1.0.0",
+    "source_order": {
+      "attachment_sequence": 0,
+      "request_sequence": 701,
+      "source": "urn:fyi-cli:site:fyi.org.nz"
+    },
+    "warc_record_id": null
+  },
+  "checkpoint": {
+    "captured_at": "2026-01-04T00:00:00Z",
+    "event_digests": {
+      "urn:fyi:nz-fyi:request:701:event:157acbceb02f7af4939190e4ac3e20486af143964dacf877d5c7d620ca98a2e7": {
+        "digest": "24dfc2f46948640b765e43d607d567619e0aabdc7b3f3082d4542e0f4f2f776a",
+        "revision": 1
+      },
+      "urn:fyi:nz-fyi:request:701:event:cc57278cb404eb8d1757afaaa6002c115f8da7e722063110fd2a3658355fb534": {
+        "digest": "74ceafa09b7fb0c9649baf19bd4913a89e44acca9b2a710f3b8aea158ac32462",
+        "revision": 1
+      },
+      "urn:fyi:nz-fyi:request:701:event:dd3dcbf9a0b57ca71104ded98d68cdb13fb7ecf0d7f497c737c6dab52b0ba25e": {
+        "digest": "c487c7361fdc30e10c83a068241729f3c8723a2dad6b962fd8271c72765aa621",
+        "revision": 1
+      }
+    },
+    "schema_version": "1.0.0"
+  },
+  "events": [
+    {
+      "activity": "sent",
+      "event_id": "urn:fyi:nz-fyi:request:701:event:dd3dcbf9a0b57ca71104ded98d68cdb13fb7ecf0d7f497c737c6dab52b0ba25e",
+      "logical_request_id": "urn:fyi:nz-fyi:request:701",
+      "operation": "upsert",
+      "provenance": {
+        "capture_uri": "https://source.invalid/request/701.json",
+        "captured_at": "2026-01-04T00:00:00Z",
+        "message_reference_id": null,
+        "source_ref": "event-1"
+      },
+      "revision": 1,
+      "schema_version": "1.0.0",
+      "source_order": {
+        "event_sequence": 0,
+        "request_sequence": 701,
+        "source": "urn:fyi-cli:site:fyi.org.nz"
+      },
+      "state": null,
+      "timestamp": "2026-01-01T00:00:00Z",
+      "timestamp_status": "valid"
+    },
+    {
+      "activity": "response",
+      "event_id": "urn:fyi:nz-fyi:request:701:event:157acbceb02f7af4939190e4ac3e20486af143964dacf877d5c7d620ca98a2e7",
+      "logical_request_id": "urn:fyi:nz-fyi:request:701",
+      "operation": "upsert",
+      "provenance": {
+        "capture_uri": "https://source.invalid/request/701.json",
+        "captured_at": "2026-01-04T00:00:00Z",
+        "message_reference_id": null,
+        "source_ref": "event-2"
+      },
+      "revision": 1,
+      "schema_version": "1.0.0",
+      "source_order": {
+        "event_sequence": 1,
+        "request_sequence": 701,
+        "source": "urn:fyi-cli:site:fyi.org.nz"
+      },
+      "state": null,
+      "timestamp": "2026-01-02T00:00:00Z",
+      "timestamp_status": "valid"
+    },
+    {
+      "activity": "follow_up",
+      "event_id": "urn:fyi:nz-fyi:request:701:event:cc57278cb404eb8d1757afaaa6002c115f8da7e722063110fd2a3658355fb534",
+      "logical_request_id": "urn:fyi:nz-fyi:request:701",
+      "operation": "upsert",
+      "provenance": {
+        "capture_uri": "https://source.invalid/request/701.json",
+        "captured_at": "2026-01-04T00:00:00Z",
+        "message_reference_id": null,
+        "source_ref": "event-3"
+      },
+      "revision": 1,
+      "schema_version": "1.0.0",
+      "source_order": {
+        "event_sequence": 2,
+        "request_sequence": 701,
+        "source": "urn:fyi-cli:site:fyi.org.nz"
+      },
+      "state": null,
+      "timestamp": "2026-01-03T00:00:00Z",
+      "timestamp_status": "valid"
+    }
+  ],
+  "request": {
+    "attachments": [
+      {
+        "content_type": "text/plain",
+        "url": "https://source.invalid/attachments/seed-record.txt"
+      }
+    ],
+    "authority": {
+      "name": "Fictional Office",
+      "url_name": "fictional-office"
+    },
+    "id": 701,
+    "info_request_events": [
+      {
+        "created_at": "2026-01-01T00:00:00Z",
+        "event_type": "sent",
+        "id": "event-1"
+      },
+      {
+        "created_at": "2026-01-02T00:00:00Z",
+        "event_type": "response",
+        "id": "event-2"
+      },
+      {
+        "created_at": "2026-01-03T00:00:00Z",
+        "event_type": "follow_up",
+        "id": "event-3"
+      }
+    ],
+    "title": "Fictional records request",
+    "url_title": "fictional_seed_case"
+  }
+}
