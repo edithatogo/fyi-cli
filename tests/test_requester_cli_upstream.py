@@ -212,6 +212,9 @@ def exercise() -> None:
                 }
                 assert command({"action": "logout"}) == {"status": "signed_out"}
                 command({"action": "read", "request_slug": "fictional"}, succeeds=False)
+                assert bridge_send({"control": "close_authenticator_account"})["closed"]
+                command(login, succeeds=False)
+                command({"action": "finish_login", "code": code}, succeeds=False)
                 assert bridge_send({"control": "authenticator_report"}) == {
                     "code_used": True,
                     "challenge_posts": 2,

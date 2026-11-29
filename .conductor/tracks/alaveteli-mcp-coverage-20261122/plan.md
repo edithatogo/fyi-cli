@@ -96,8 +96,8 @@ keep the phase open.
     cannot log in until the intercepted confirmation succeeds.
 - [~] Task: Cover sign-in, challenge and sign-out.
   - [~] Test valid and invalid passwords, unconfirmed accounts, a source-
-    invalidated session, CSRF, wrong-owner access and logout. Disabled accounts
-    and account expiry remain open.
+    invalidated session, CSRF, wrong-owner access and logout. The newer isolated
+    pin also rejected a closed account. Account expiry remains open.
   - [x] Complete one operator-supplied authenticator code in the same in-memory
     session. Verify wrong-code rejection, pre-authentication access denial,
     the upstream code-use record and logout. Checkpoint `4708fbb`.

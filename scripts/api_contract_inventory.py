@@ -528,8 +528,9 @@ def render_markdown(inventory: dict[str, Any]) -> str:
         (
             "| Login, challenges and logout | The isolated core and CLI journey verified "
             "login, logout and rejected sessions. The CLI completed one operator-supplied "
-            "authenticator challenge against isolated Alaveteli `e42c7ed`. | Other challenges, "
-            "account expiry and deployed session behavior remain open. |"
+            "authenticator challenge against isolated Alaveteli `e42c7ed` and rejected "
+            "a closed account. | Other challenges, account expiry and deployed session "
+            "behavior remain open. |"
         ),
         "| Requester submits a new request or follow-up | The core and CLI previewed and sent "
         "one fictional request and follow-up, with state and intercepted-mail checks. A private "

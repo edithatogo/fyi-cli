@@ -84,6 +84,10 @@ begin
     when 'authenticator_code'
       raise 'authenticator fixture required' unless authenticator
       protocol.puts(JSON.generate(code: auth_user.reload.otp_code))
+    when 'close_authenticator_account'
+      raise 'authenticator fixture required' unless authenticator
+      auth_user.update_columns(closed_at: Time.zone.now)
+      protocol.puts(JSON.generate(closed: auth_user.reload.closed?))
     when 'authenticator_report'
       raise 'authenticator fixture required' unless authenticator
       challenge_posts = requests.count { |r| r == { method: 'POST', path: '/profile/sign_in/two_factor' } }

@@ -151,8 +151,9 @@ The run checked the pending status, requester access denial, rejection of a
 wrong code, and failure of another attempt in the same local session. A fresh
 password sign-in accepted the code generated for the fictional account. The
 source persisted its OTP-use timestamp, observed exactly two challenge posts,
-and signed the requester out. The form included an empty authenticity token
-during pending sign-in. The client preserved the field as rendered.
+and signed the requester out. Closing the fictional account then prevented
+another sign-in or code submission. The form included an empty authenticity
+token during pending sign-in. The client preserved the field as rendered.
 
 Use the isolated upstream setup with those exact revisions and the disposable
 `alaveteli_next_auth_fixture` database. Point the existing
@@ -168,6 +169,9 @@ The pinned session, confirmation, two-factor controller and two-factor
 integration specs reported **112 examples, zero failures and three upstream
 pending examples**. The newer suite verified confirmation token rotation,
 rejection of a consumed confirmation token, and an expired pending sign-in.
+Two additional isolated examples checked ordinary confirmation-link age.
+A retained fictional link worked past the cleanup threshold. After scheduled
+cleanup removed the record, the source rejected the link.
 The original fictional requester journey also passed after the client change.
 The CLI's newer confirmation form, request-time expiry for confirmation links,
 recovery variants, delivery reconciliation, classification and deployed
