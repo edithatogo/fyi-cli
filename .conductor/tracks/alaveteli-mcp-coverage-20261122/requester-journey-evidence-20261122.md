@@ -134,11 +134,41 @@ The new [upstream confirmation flow](https://github.com/mysociety/alaveteli/blob
 rotates the token after use and asks new users to set a password at confirmation.
 The same development revision adds a [TOTP sign-in challenge](https://github.com/mysociety/alaveteli/blob/e42c7ede9eec30db51db11a2017557d2dc564212/app/controllers/users/sessions_controller.rb).
 The [token model](https://github.com/mysociety/alaveteli/blob/e42c7ede9eec30db51db11a2017557d2dc564212/app/models/post_redirect.rb)
-still relies on periodic cleanup for the ordinary link's age. These source
-observations identify the next profile to qualify. The offline runs above use
-`3966415`, and the new signup, confirmation and TOTP forms need their own
-fixture and acceptance run before changing the pin.
+still relies on periodic cleanup for the ordinary link's age. The full
+requester journey uses `3966415`. The newer signup and confirmation still
+need a CLI acceptance run before changing that pin.
 
-User-mediated challenges, delivery reconciliation, classification and hosted
-HTTP/TLS qualification also remain open. The journal blocks identical attempts
-by clients that share it.
+## Isolated authenticator sign-in
+
+On 29 November, the actual CLI dispatcher at `4708fbb` completed the password
+and authenticator steps against Alaveteli
+`e42c7ede9eec30db51db11a2017557d2dc564212` and commonlib
+`33a5d4c91c9549294f2c6a653d83b00ea5689668`. The sandbox denied IP network
+access and exposed only the fixture PostgreSQL and Redis Unix sockets. The app
+used the test mailer and recorded zero deliveries.
+
+The run checked the pending status, requester access denial, rejection of a
+wrong code, and failure of another attempt in the same local session. A fresh
+password sign-in accepted the code generated for the fictional account. The
+source persisted its OTP-use timestamp, observed exactly two challenge posts,
+and signed the requester out. The form included an empty authenticity token
+during pending sign-in. The client preserved the field as rendered.
+
+Use the isolated upstream setup with those exact revisions and the disposable
+`alaveteli_next_auth_fixture` database. Point the existing
+`FYI_MCP_STOCK_*` settings at its private sockets. Run the fixture with
+CPython 3.15.2 and Rust 1.100.0 already installed.
+
+```sh
+FYI_REQUESTER_AUTHENTICATOR_FIXTURE=1 .venv/bin/python -m pytest -q \
+  tests/test_requester_cli_upstream.py::test_requester_cli_authenticator_against_pinned_upstream
+```
+
+The pinned session, confirmation, two-factor controller and two-factor
+integration specs reported **112 examples, zero failures and three upstream
+pending examples**. The newer suite verified confirmation token rotation,
+rejection of a consumed confirmation token, and an expired pending sign-in.
+The original fictional requester journey also passed after the client change.
+The CLI's newer confirmation form, request-time expiry for confirmation links,
+recovery variants, delivery reconciliation, classification and deployed
+requester behavior remain open.
