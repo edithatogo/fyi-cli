@@ -25,9 +25,9 @@ Windows/macOS runtime qualification stays explicit until executed evidence exist
 
 ## Review and checkpoint status
 
-Implementation is committed in PR #494 at `0f80180`. The source, MCP and fixture
-owners independently reviewed their boundaries; the corrected source identity
-and wire-accounting findings are recorded in `acceptance-evidence.md`.
+PR #494 merged as `efd232f48235013645170e49c9fefec4bb7306b9`. The source, MCP and
+fixture owners reviewed the implementation at `0f80180`. The corrected source
+identity and wire-accounting findings are recorded in `acceptance-evidence.md`.
 
 The four original phases below are mapped to current code and passing automated
 evidence. The original #176 execution history is not reconstructed. This
@@ -35,10 +35,8 @@ increment has observed fixture-contract RED/green evidence; local Rust runtime
 RED checks were blocked by compiler SIGKILL, and hosted jobs supply the actual
 production runtime evidence. No unobserved historical test pass is claimed.
 
-The repository's `.conductor/workflow.md` requires explicit user feedback before
-creating a final manual-verification phase checkpoint. Those review entries stay
-open; no user confirmation, completed checkpoint or merged/archived track is
-claimed. This does not change the repository's required CI merge checks.
+The track stays open for the remaining operator checks below. GitHub records
+the successful merge of the guarded read contract and `master` contains it.
 
 ## Phase 1: Contract and configuration
 
