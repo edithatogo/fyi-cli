@@ -17,6 +17,13 @@
   ],
   "packageRules": [
     {
+      "description": "Use Cargo-compatible requirements and update Cargo.lock",
+      "matchManagers": [
+        "cargo"
+      ],
+      "rangeStrategy": "update-lockfile"
+    },
+    {
       "matchUpdateTypes": [
         "minor",
         "patch"
