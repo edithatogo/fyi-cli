@@ -184,6 +184,10 @@ Both runs used the same fixture with network access denied.
   Reconcile event and attachment identities, legacy attachment capture and
   seed byte accounting. Qualify checkpoint migration without emitting false
   deletions before broadening the shadow. [Case 701 differences](offline-archive-seed-20261127.md#offline-shadow-comparison)
+  - [x] Migrate the case 701 legacy event checkpoint with independently saved
+    event rows. Preserve event IDs and revisions, require matching source data,
+    and retain the untouched legacy checkpoint for rollback. Checkpoint `2689dd8`.
+    [Migration evidence](offline-archive-seed-20261127.md#legacy-checkpoint-migration)
 - [ ] Record authorized, bounded hosted smoke for live Alaveteli discovery
   and capture and one Internet Archive CDX/replay record.
 - [ ] Verify NZ shadow parity for queues, captures, events, attachments,
