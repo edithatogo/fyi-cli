@@ -132,3 +132,19 @@ keep the phase open.
   remains incomplete, retain `false` and identify the failing gate.
 - [ ] Task: Phase verification and checkpoint; reconcile the registry and keep
   source, MCP, requester and downstream evidence linked.
+
+## Requester write journal — 29 November 2026
+
+- [x] Carry the isolated SDK, CLI receipt and fictional requester journey
+  candidate onto the `70c8b63` base. The carried requester implementation is
+  `e791585`. Five official SDK fixture tests, the requester guard tests and
+  the Conductor and API inventory contracts passed with networking denied.
+- [x] Require a private shared write journal before enabling requester writes.
+  Checkpoint `61d4c89`. Three CLI tests and four core tests passed, including
+  journal reopening, origin scoping, credential redaction and default-denied
+  writes. Strict Clippy passed with the fixture features enabled.
+- [ ] Rerun the pinned Alaveteli journey with the new journal. Finish source
+  confirmation expiry and replay, supported user-mediated challenges,
+  delivery reconciliation and requester classification. The local journal
+  blocks identical attempts by participating clients. Provider acceptance
+  and archive cutover remain open.
