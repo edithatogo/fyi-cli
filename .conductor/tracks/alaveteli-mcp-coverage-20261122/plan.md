@@ -89,8 +89,9 @@ keep the phase open.
     [requester journey evidence](requester-journey-evidence-20261122.md).
 - [~] Task: Cover signup and confirmation.
   - [~] Capture the pinned signup and confirmation forms and session behavior;
-    valid, invalid and replay cases ran. The source accepted a replay in a
-    fresh session; expiration remains unqualified.
+    valid, invalid, age and replay cases ran. The source accepted an older
+    retained confirmation and accepted a replay in a fresh session. The server
+    needs request-time expiry and single use for this gate to pass.
   - [x] Implement the requester client flow and verify the fictional account
     cannot log in until the intercepted confirmation succeeds.
 - [~] Task: Cover sign-in, challenge and sign-out.
@@ -140,8 +141,9 @@ keep the phase open.
   A fictional authority response, single API pull and separately selected
   public attachment now have receipt-to-WACZ coverage. One public authority
   feed has the same coverage at `deaec30`. Composite capture, requester-session
-  attachment integration, batch WACZ and push remain open. Bulk watched-feed
-  sync now binds each response body to its receipt at `ba00bc9`.
+  attachment integration and push remain open. Bulk watched-feed sync binds
+  each response body to its receipt and indexes all observed responses in one
+  linked WACZ at `e794a49`.
   [Source and archive evidence](../source-adapter-boundary-20260812/archive-acceptance-20261123.md)
 - [ ] Task: Pin a qualified release in `fyi-archive`, replace remaining direct
   source transports, and run the existing static and behavioral boundary checks.
@@ -171,7 +173,7 @@ keep the phase open.
   journal rejected confirmation replay. A new CLI process also rejected the
   replay before dispatch at `3adcbba`. The SDK authority test and CLI receipt
   and WACZ verification passed. See the [29 November rerun](requester-journey-evidence-20261122.md#29-november-rerun).
-- [ ] Verify source confirmation expiry and single use, supported user-mediated
-  challenges, delivery reconciliation and requester classification. The local
-  journal blocks identical attempts by participating clients. Provider
+- [ ] Qualify an upstream confirmation expiry and single-use policy, supported
+  user-mediated challenges, delivery reconciliation and requester classification.
+  The local journal blocks identical attempts by participating clients. Provider
   acceptance and archive cutover remain open.

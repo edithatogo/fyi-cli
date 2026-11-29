@@ -1,4 +1,4 @@
-//! A fresh, single-list sync pull with immutable observed response evidence.
+//! Fresh sync pulls with immutable response evidence and optional WACZ output.
 
 use super::*;
 use crate::acquisition_receipts::{
@@ -6,7 +6,9 @@ use crate::acquisition_receipts::{
     verify_receipt_concatenated_raw_bytes, verify_receipt_raw_bytes, verify_receipt_result_bytes,
     write_evidence_bytes_atomic, write_receipt_atomic, CONCATENATED_RESPONSE_ENCODING,
 };
+use crate::archive_format::HttpResource;
 use crate::provenance::sha256_hex;
+use crate::source_archive::{preflight_source_archive, SourceArchiveDraft, SourceArchivePaths};
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::json;
 use std::fs;
@@ -16,7 +18,7 @@ use std::path::{Component, Path, PathBuf};
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_FEED_REQUESTS: usize = 100;
 
-/// Separate immutable files for a single fresh source response and its result.
+/// Separate immutable files for observed source responses and their result.
 pub struct SyncPullEvidencePaths<'a> {
     pub raw: &'a Path,
     pub result: &'a Path,
@@ -147,6 +149,7 @@ fn require_complete_response(status: StatusCode, headers: &header::HeaderMap) ->
 struct FeedResponses {
     raw: Vec<u8>,
     responses: Vec<Value>,
+    archive: Option<SourceArchiveDraft>,
     incomplete: bool,
 }
 
@@ -166,8 +169,25 @@ impl FeedResponses {
             response.url == url && response.body.len() as u64 <= remaining,
             "sync feed response differs from its approved request bounds"
         );
+        let response_url = sanitize_for_receipt(&url)?;
+        if let Some(archive) = &mut self.archive {
+            let headers = response
+                .headers
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.as_bytes().to_vec()))
+                .collect::<Vec<_>>();
+            archive.append(&HttpResource {
+                kind: "source-response",
+                url: &Url::parse(&response_url)?,
+                status: response.status.as_u16(),
+                headers: &headers,
+                payload: &response.body,
+                captured_at: response.captured_at,
+                http_version: response.version,
+            })?;
+        }
         self.responses.push(json!({
-            "url": sanitize_for_receipt(&url)?, "status": response.status.as_u16(),
+            "url": response_url, "status": response.status.as_u16(),
             "bytes": response.body.len(), "sha256": sha256_hex(&response.body),
             "attempts": 1, "retry_delays_seconds": [],
         }));
@@ -236,7 +256,7 @@ impl SyncPullEvidenceClient {
         &self,
         db: &DbPool,
         paths: &SyncPullEvidencePaths<'_>,
-        archive: &crate::source_archive::SourceArchivePaths<'_>,
+        archive: &SourceArchivePaths<'_>,
     ) -> Result<PullReport> {
         self.pull_using_archive(db, paths, Some(archive), |url| self.fetch_response(url))
             .await
@@ -289,7 +309,21 @@ impl SyncPullEvidenceClient {
         feed_url: &str,
         paths: &SyncPullEvidencePaths<'_>,
     ) -> Result<Vec<PullReport>> {
-        self.pull_feed_using(db, feed_url, paths, |url, limit| {
+        self.pull_feed_using(db, feed_url, paths, None, |url, limit| {
+            self.fetch_response_bounded(url, limit)
+        })
+        .await
+    }
+
+    /// Include the watched-feed responses in one receipt-linked WACZ.
+    pub async fn pull_feed_with_archive(
+        &self,
+        db: &DbPool,
+        feed_url: &str,
+        paths: &SyncPullEvidencePaths<'_>,
+        archive: &SourceArchivePaths<'_>,
+    ) -> Result<Vec<PullReport>> {
+        self.pull_feed_using(db, feed_url, paths, Some(archive), |url, limit| {
             self.fetch_response_bounded(url, limit)
         })
         .await
@@ -300,6 +334,7 @@ impl SyncPullEvidenceClient {
         db: &DbPool,
         feed_url: &str,
         paths: &SyncPullEvidencePaths<'_>,
+        archive: Option<&SourceArchivePaths<'_>>,
         mut fetch: F,
     ) -> Result<Vec<PullReport>>
     where
@@ -308,6 +343,14 @@ impl SyncPullEvidenceClient {
     {
         let feed_url = self.validate_feed_url(feed_url)?;
         preflight_sync_pull_evidence(paths, None)?;
+        let protected = [paths.raw, paths.result, paths.receipt];
+        if let Some(archive) = archive {
+            preflight_source_archive(archive, &protected)?;
+        }
+        let mut captures = FeedResponses {
+            archive: archive.map(SourceArchiveDraft::new).transpose()?,
+            ..FeedResponses::default()
+        };
         let since = db.get_latest_sync_timestamp().await?;
         let before = boundary_snapshot(since.as_deref())?;
         let mut list_url = self.client.base_url.join("api/v2/request.json")?;
@@ -317,7 +360,6 @@ impl SyncPullEvidenceClient {
                 .append_pair("updated_since", since);
         }
         let started = now_rfc3339_millis_z();
-        let mut captures = FeedResponses::default();
         let acquired: Result<_> = async {
             let list = captures.observe(list_url, &mut fetch).await?;
             let incremental = parse_request_list(serde_json::from_slice(&list)?)?;
@@ -350,6 +392,9 @@ impl SyncPullEvidenceClient {
             "sync feed exchange incomplete; no receipt was published"
         );
         preflight_sync_pull_evidence(paths, None)?;
+        if let Some(archive) = archive {
+            preflight_source_archive(archive, &protected)?;
+        }
         write_evidence_bytes_atomic(paths.raw, &captures.raw)?;
 
         let outcome: Result<Vec<PullReport>> = async {
@@ -403,6 +448,12 @@ impl SyncPullEvidenceClient {
         verify_receipt_result_bytes(&receipt, &result)?;
         write_evidence_bytes_atomic(paths.result, &result)?;
         write_receipt_atomic(paths.receipt, &receipt)?;
+        if let Some(archive) = archive {
+            captures
+                .archive
+                .context("sync feed archive draft is missing")?
+                .publish(&receipt, archive)?;
+        }
         outcome
     }
 
@@ -423,7 +474,7 @@ impl SyncPullEvidenceClient {
         &self,
         db: &DbPool,
         paths: &SyncPullEvidencePaths<'_>,
-        archive: Option<&crate::source_archive::SourceArchivePaths<'_>>,
+        archive: Option<&SourceArchivePaths<'_>>,
         fetch: F,
     ) -> Result<PullReport>
     where
@@ -432,10 +483,7 @@ impl SyncPullEvidenceClient {
     {
         preflight_sync_pull_evidence(paths, None)?;
         if let Some(archive) = archive {
-            crate::source_archive::preflight_source_archive(
-                archive,
-                &[paths.raw, paths.result, paths.receipt],
-            )?;
+            preflight_source_archive(archive, &[paths.raw, paths.result, paths.receipt])?;
         }
         let since = db.get_latest_sync_timestamp().await?;
         let before = boundary_snapshot(since.as_deref())?;
@@ -550,7 +598,7 @@ impl SyncPullEvidenceClient {
         if let Some(archive) = archive {
             crate::source_archive::write_source_archive(
                 &receipt,
-                &crate::archive_format::HttpResource {
+                &HttpResource {
                     kind: "source-response",
                     url: &response_url,
                     status: status.as_u16(),
@@ -628,6 +676,12 @@ mod lineage_tests {
         let client = SyncPullEvidenceClient::new("https://source.invalid").unwrap();
         let db = database().await;
         let evidence = EvidenceFixture::new();
+        let wacz = evidence._directory.path().join("feed.wacz");
+        let link = evidence._directory.path().join("feed-link.json");
+        let archive = SourceArchivePaths {
+            wacz: &wacz,
+            link: &link,
+        };
         let list = request_body(&[1]);
         let feed = b"<rss><channel><item><link>https://source.invalid/request/2</link></item></channel></rss>";
         let request = br#"{"id":2,"title":"Fictional request","body":"Fictional body","updated_at":"2026-01-02T00:00:00Z"}"#;
@@ -637,6 +691,7 @@ mod lineage_tests {
                 &db,
                 "https://source.invalid/feed",
                 &evidence.paths(),
+                Some(&archive),
                 |url, _| {
                     let body = replies.next().expect("unexpected extra capture").to_vec();
                     async move {
@@ -673,6 +728,21 @@ mod lineage_tests {
         );
         crate::acquisition_receipts::verify_receipt_concatenated_raw_bytes(&receipt, &raw).unwrap();
         verify_receipt_result_bytes(&receipt, &fs::read(&evidence.result).unwrap()).unwrap();
+        crate::source_archive::verify_source_archive(&receipt, &wacz, &link).unwrap();
+        let (_, records) = crate::archive_format::verify_wacz_records(&wacz).unwrap();
+        assert_eq!(
+            records
+                .iter()
+                .map(|record| record.sha256.clone())
+                .collect::<Vec<_>>(),
+            [list.as_slice(), feed.as_slice(), request.as_slice()].map(sha256_hex),
+        );
+        let mut bad_link: Value = serde_json::from_slice(&fs::read(&link).unwrap()).unwrap();
+        bad_link["records"].as_array_mut().unwrap().swap(0, 1);
+        bad_link.as_object_mut().unwrap().remove("link_sha256");
+        bad_link["link_sha256"] = json!(sha256_hex(&canonical_json_bytes(&bad_link).unwrap()));
+        fs::write(&link, canonical_json_bytes(&bad_link).unwrap()).unwrap();
+        assert!(crate::source_archive::verify_source_archive(&receipt, &wacz, &link).is_err());
         let mut changed = raw;
         changed[list.len()] ^= 1;
         assert!(
@@ -686,11 +756,18 @@ mod lineage_tests {
         let client = SyncPullEvidenceClient::new("https://source.invalid").unwrap();
         let db = database().await;
         let evidence = EvidenceFixture::new();
+        let wacz = evidence._directory.path().join("feed.wacz");
+        let link = evidence._directory.path().join("feed-link.json");
+        let archive = SourceArchivePaths {
+            wacz: &wacz,
+            link: &link,
+        };
         let result = client
             .pull_feed_using(
                 &db,
                 "https://source.invalid/feed",
                 &evidence.paths(),
+                Some(&archive),
                 |url, _| async {
                     ensure!(
                         url.path() == "/api/v2/request.json",
@@ -712,6 +789,8 @@ mod lineage_tests {
         assert!(!evidence.raw.exists());
         assert!(!evidence.result.exists());
         assert!(!evidence.receipt.exists());
+        assert!(!wacz.exists());
+        assert!(!link.exists());
     }
 
     fn boundary(value: Option<&str>) -> Value {

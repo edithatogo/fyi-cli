@@ -102,6 +102,24 @@ fn receipt_pull_rejects_foreign_feed_and_database_alias_before_database_io() {
     );
     assert!(!feed.status.success());
     assert!(String::from_utf8_lossy(&feed.stderr).contains("configured source origin"));
+    let wacz = workspace.0.join("capture.wacz");
+    let link = workspace.0.join("archive-link.json");
+    let archived_feed = invoke(
+        "https://source.invalid",
+        &raw,
+        &[
+            "--feed-url",
+            "https://elsewhere.invalid/feed",
+            "--wacz",
+            wacz.to_str().unwrap(),
+            "--archive-link",
+            link.to_str().unwrap(),
+        ],
+    );
+    assert!(!archived_feed.status.success());
+    assert!(String::from_utf8_lossy(&archived_feed.stderr).contains("configured source origin"));
+    assert!(!wacz.exists());
+    assert!(!link.exists());
     let alias = invoke("not a URL", &db, &[]);
     assert!(!alias.status.success());
     assert!(String::from_utf8_lossy(&alias.stderr).contains("paths must be distinct"));

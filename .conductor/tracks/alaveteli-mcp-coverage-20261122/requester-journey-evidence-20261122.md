@@ -123,6 +123,22 @@ follow-ups and uploaded responses ran in a separate disposable database under
 the same socket policy. The suite reported **375 examples, zero failures and
 three pending**. The pending examples are retained from upstream.
 
-Source-side confirmation expiry and single use, user-mediated challenges,
-delivery reconciliation, classification and hosted HTTP/TLS qualification
-remain open. The journal blocks identical attempts by clients that share it.
+Two additional controller examples checked source confirmation age on the
+same pinned application. A three-month-old fictional confirmation still worked
+while its record was present. After the scheduled cleanup method removed the
+record, the source rejected it and kept the fictional user unconfirmed. Both
+examples passed in the isolated test database. The source currently relies on
+cleanup for the tested flow. Request-time expiry and single use remain open.
+
+The new [upstream confirmation flow](https://github.com/mysociety/alaveteli/blob/e42c7ede9eec30db51db11a2017557d2dc564212/app/controllers/users/confirmations_controller.rb)
+rotates the token after use and asks new users to set a password at confirmation.
+The same development revision adds a [TOTP sign-in challenge](https://github.com/mysociety/alaveteli/blob/e42c7ede9eec30db51db11a2017557d2dc564212/app/controllers/users/sessions_controller.rb).
+The [token model](https://github.com/mysociety/alaveteli/blob/e42c7ede9eec30db51db11a2017557d2dc564212/app/models/post_redirect.rb)
+still relies on periodic cleanup for the ordinary link's age. These source
+observations identify the next profile to qualify. The offline runs above use
+`3966415`, and the new signup, confirmation and TOTP forms need their own
+fixture and acceptance run before changing the pin.
+
+User-mediated challenges, delivery reconciliation, classification and hosted
+HTTP/TLS qualification also remain open. The journal blocks identical attempts
+by clients that share it.

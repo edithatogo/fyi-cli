@@ -90,8 +90,14 @@ when the evidence is publishable.
 The raw file concatenates the exact response bodies in receipt order. The same
 `verify-acquisition-receipt` command uses their individual lengths and digests to
 detect truncation, unexpected trailing bytes or a changed body. Feed receipts
-also bind the observed database boundary and the canonical result. WACZ output
-is available for the single API-list form.
+also bind the observed database boundary and the canonical result.
 
-Sync push receipts remain open under #310, along with composite archive capture,
-batch WACZ linkage and downstream shadow parity.
+Add `--wacz <capture.wacz> --archive-link <link>` to the pull and verifier to
+retain and check the ordered response records. The batch link names each
+response index, WARC record ID and compressed byte range. Verification checks
+the receipt and WACZ digests, record count and order, then compares every
+record's redacted URL, HTTP status, size and payload digest against its receipt
+entry. The same path preflight and response-header allowlist apply to both forms.
+
+Sync push receipts remain open under #310, along with composite archive capture
+and downstream shadow parity.
