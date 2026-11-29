@@ -503,7 +503,8 @@ impl RemoteMcpPolicy {
         Ok(key)
     }
 
-    #[cfg(all(test, feature = "sdk-regression-fixture"))]
+    #[cfg(feature = "sdk-regression-fixture")]
+    #[allow(dead_code)] // Used only by the explicitly built regression example and tests.
     pub(crate) fn use_sdk_stock_fixture(
         &mut self,
         id: &str,

@@ -51,5 +51,33 @@
       "local_rollback_verified": true,
       "comparison_sha256": "02da29b6e9e00572da913142f7345e76858aa68abe72cdad21de4fec38206f12"
     }
+  },
+  "offline_source_handoff_20261123": {
+    "scope": "one_fictional_authority_response_and_package_compatibility",
+    "fyi_cli_commit": "f519f83ac04b7b7aebb62b23f057970904b9e03c",
+    "fyi_archive_commit": "3aa848ba2872064f604122e59e3de8beda047057",
+    "package_id": "dcc8e6645c20eebf868c7fd4088dd2ed2840bedb09f006780a6f67e894186fc3",
+    "evidence": "archive-acceptance-20261123.md"
+  },
+  "offline_attachment_handoff_20261123": {
+    "scope": "one_fictional_public_attachment",
+    "fyi_cli_commit": "ff7a93b81ac05c54e9337e7c8cec1b32c3109dc7",
+    "fyi_archive_commit": "a0d4fc00c78a44cdec94131e6bd0a29dc062de14",
+    "package_id": "84b624fc39e68b9de7214aa1f72ef2537155c3520cd1daa626f332438c6a0b67",
+    "evidence": "archive-acceptance-20261123.md"
+  },
+  "local_source_import_ratchet_20261123": {
+    "fyi_archive_commit": "1d9ff627c19603915605c6d07f8fbb07d9f0b42a",
+    "scope": "known_direct_http_importers",
+    "evidence": "archive-acceptance-20261123.md"
+  },
+  "offline_source_resource_parity_20261123": {
+    "scope": "one_fictional_json_page_attachment_and_legacy_offline_fallback",
+    "fyi_cli_commit": "8b7b659d435b22e62ed706eeaddc4cda50deb71b",
+    "fyi_archive_commit": "1bf620393f296be022631627eb276623b23cc3d3",
+    "legacy_client_commit": "bc789a845e8b4e8b53d007c658be8070cb17e70e",
+    "fixture_sha256": "22e9d752cf36ebf9bba50c036908a2f15ca0a44e44f1ad1a6a64d649d81949e1",
+    "package_id": "3a683cdbbe64483827a1408962f212d098e4f1aefca21748aa98da9abd07e464",
+    "evidence": "archive-acceptance-20261123.md"
   }
 }

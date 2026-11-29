@@ -199,6 +199,7 @@ async fn audit_storage_failure_prevents_preparation_and_dispatch_and_result_publ
         operation: "remote_create_request".into(),
         arguments: arguments(),
         idempotency_key: "synthetic-private-key".into(),
+        attachments: Vec::new(),
     };
     assert!(fresh
         .finish_durable(&fabricated, Ok(json!({"result":"private"})))

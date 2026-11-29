@@ -76,6 +76,7 @@ REQUIRED_SURFACES = {
     "rust_api_payloads",
     "rust_sync_client",
     "rust_cli_sync_surface",
+    "rust_requester_session",
     "rust_mcp_sync_surface",
     "legacy_python_api",
     "archive_public_web",
@@ -242,13 +243,14 @@ def build_contract_inventory(repo_root: Path) -> dict[str, Any]:
             "tests": [
                 "crates/fyi-core/src/sync.rs::tests",
                 "crates/fyi-core/src/sync/read_contract/tests.rs",
+                "tests/test_cli_stock_upstream_receipt.py",
             ],
             "coverage": (
                 "Mocked successful pull, feed pull, malformed JSON, missing "
                 "required fields, HTTP 401/403/404/429/5xx failures, health, "
                 "push retry, scheduler, and conflict merge behavior. The "
                 "pinned authority read and selected imports have socket-free "
-                "injected-transport tests."
+                "tests, including one CLI-to-pinned-Rack receipt scenario."
             ),
             "risk": "high",
         },
@@ -267,10 +269,12 @@ def build_contract_inventory(repo_root: Path) -> dict[str, Any]:
                 "crates/fyi-cli/src/main.rs::tests",
                 "crates/fyi-cli/tests/cli_tests.rs",
                 "crates/fyi-cli/tests/e2e_tests.rs",
+                "tests/test_cli_stock_upstream_receipt.py",
             ],
             "coverage": (
-                "Parser and local CLI tests; register-request is local only; "
-                "push receipt transport evidence is unavailable."
+                "Parser and local CLI tests; one authority read and receipt "
+                "passed against pinned Rack over pipes. Register-request is "
+                "local only; push receipt transport evidence is unavailable."
             ),
             "risk": _risk(
                 repo_root,
@@ -281,6 +285,21 @@ def build_contract_inventory(repo_root: Path) -> dict[str, Any]:
                 ],
                 ["sync", "error", "json"],
             ),
+        },
+        {
+            "id": "rust_requester_session",
+            "surface": "Rust requester session and CLI",
+            "contract": (
+                "In-memory stock web session, registration, confirmation, login/logout, "
+                "request and follow-up previews and sends, response read and attachment download."
+            ),
+            "files": ["crates/fyi-core/src/sync/requester.rs", "crates/fyi-cli/src/requester.rs"],
+            "tests": ["tests/test_requester_upstream.py", "tests/test_requester_cli_upstream.py"],
+            "coverage": (
+                "Fictional core and CLI journeys passed against pinned Rack via private IPC; "
+                "mail and persisted request state were independently checked."
+            ),
+            "risk": "high",
         },
         {
             "id": "rust_mcp_sync_surface",
@@ -294,11 +313,14 @@ def build_contract_inventory(repo_root: Path) -> dict[str, Any]:
                 "crates/fyi-mcp/src/main.rs::tests",
                 "tests/test_mcp_upstream_contract.py",
                 "crates/fyi-mcp/src/stock_contract_tests.rs",
+                "tests/test_mcp_stock_sdk.py",
+                "tests/test_mcp_stock_upstream.py",
             ],
             "coverage": (
                 "The existing provider has actual-binary synthetic tests. "
-                "The opt-in stock profile has five socket-free handler "
-                "fixture cases; neither fixture certifies a deployment."
+                "The stock SDK and pinned Rack scenario exercise reads, imports, "
+                "attachment digests and fail-closed state changes over IPC; "
+                "deployed instances remain unqualified."
             ),
             "risk": "high",
         },
@@ -389,12 +411,22 @@ def build_contract_inventory(repo_root: Path) -> dict[str, Any]:
             ),
         },
         {
+            "surface": "rust_requester_session",
+            "risk": "high",
+            "gap": (
+                "Pinned upstream accepts confirmation-link replay in a fresh session. "
+                "Provider challenges, delivery reconciliation, deployed HTTP/TLS and MCP "
+                "requester workflows remain unqualified."
+            ),
+        },
+        {
             "surface": "rust_mcp_sync_surface",
             "risk": "high",
             "gap": (
-                "The stock profile's selected handler cases use an in-process "
-                "synthetic fixture; the pinned upstream application and deployed "
-                "instances have not been exercised."
+                "The stock profile has passed one isolated pinned upstream "
+                "Rack scenario; explicit stock state changes are disabled until "
+                "server-enforced atomicity exists. Deployed instances, HTTP "
+                "transport and requester MCP sessions remain unqualified."
             ),
         },
         {
@@ -480,28 +512,34 @@ def render_markdown(inventory: dict[str, Any]) -> str:
         "fixtures exist. | Qualify each selected deployment, response shape, credentials and "
         "completeness. |",
         "| Authority API request read | The explicit Rust library and CLI authority profile "
-        "use `k` and `request_text`; socket-free tests verify its raw/result receipt. "
-        "The opt-in MCP handler consumes the same stock read profile. | "
-        "A successful CLI-to-source run and "
-        "deployed instance or requester session are not qualified. |",
+        "use `k` and `request_text`; the CLI saved and verified raw/result/receipt "
+        "digests against the pinned application over pipes. "
+        "The MCP handler supports an optional verified acquisition receipt for a fresh read. | "
+        "Deployed HTTP/TLS and deployment-specific sessions remain unqualified. |",
         "| Register and confirm an account | Upstream web routes and controller tests are "
-        "documented. | No FYI CLI/MCP remote-account signup and confirmation journey is "
-        "verified. |",
-        "| Login, challenges and logout | Local MFA/session primitives and synthetic "
-        "authorization failures exist. | No supported FOI-site account session lifecycle or "
-        "provider-specific challenge behavior is verified. |",
-        "| Requester submits a new request or follow-up | Local `register-request` and a prefilled "
-        "URL are available. | Neither establishes authenticated web submission or downstream "
-        "delivery. |",
+        "documented; Rust core and CLI passed an isolated fictional signup and "
+        "confirmation. | Pinned upstream accepted a confirmation link again in a fresh "
+        "session; expiry, deployed providers and MCP requester tools remain open. |",
+        "| Login, challenges and logout | The isolated core and CLI journey verified "
+        "login, logout and rejected sessions. | Unsupported challenges stop the client; "
+        "MFA, expiry and deployment-specific session behavior remain unqualified. |",
+        "| Requester submits a new request or follow-up | The core and CLI previewed and sent "
+        "one fictional request and follow-up, with state and intercepted-mail checks. A private "
+        "journal blocks repeat attempts across client restarts. | "
+        "Delivery reconciliation, deployed providers and requester MCP tools remain open. |",
         "| Authority imports a request, correspondence or state | Rust/Python client and governed "
-        "MCP paths have synthetic tests, including five stock handler fixture cases. | "
-        "The legacy fixture differs from the pinned upstream wire contract; "
-        "a running upstream and deployed compatibility are unverified. |",
-        "| Response attachments | Synthetic multipart tests check bytes and size/path bounds. | "
-        "Immutable prepare-to-send bytes and actual source acceptance "
-        "remain unverified. |",
+        "MCP paths have synthetic tests; the stock SDK also passed an isolated pinned "
+        "upstream Rack scenario. | Explicit stock state updates are disabled until the "
+        "server enforces an atomic condition; deployed compatibility is unverified. |",
+        "| Response attachments | Synthetic multipart tests check size/path bounds, and "
+        "the pinned upstream stored one fictional attachment with matching digest. "
+        "MCP preparation binds SHA-256 and sends only matching attachment bytes; "
+        "the requester CLI downloaded exact response attachment bytes. | "
+        "Deployed source acceptance and other platforms remain unverified. |",
         "| Wayback receipt, WARC and WACZ | One offline fixture preserved the exact encoded "
-        "entity and linked it to its verified receipt. | Other source commands, attachments, "
+        "entity and linked it to its verified receipt. Single-source captures also cover selected "
+        "request JSON, public pages, attachments and authority feeds. Watched-feed sync "
+        "verifies its ordered response bodies. | Batch WACZ, push, "
         "live replay and downstream archive shadow parity remain open. |",
         "",
         "## Pinned upstream versus current synthetic MCP fixture",
@@ -518,8 +556,13 @@ def render_markdown(inventory: dict[str, Any]) -> str:
         "that run tested the synthetic profile, not the pinned server.",
         f"The separate `{MCP_STOCK_FIXTURE}` contains the pinned reference "
         "fields and placeholder keys. The stock handler test executes all five "
-        "cases with an injected in-process transport; it does not run the "
-        "upstream application or certify a deployed server.",
+        "cases with an injected in-process transport. A separate SDK scenario "
+        "exercised the pinned upstream Rack application over pipes. The "
+        "state fixture is now a fail-closed negative case, and state fields "
+        "in correspondence are disabled; neither fixture establishes "
+        "compatibility with a deployed server. See the "
+        "[stock qualification evidence](../.conductor/tracks/"
+        "alaveteli-mcp-coverage-20261122/mcp-stock-sdk-upstream-evidence-20261122.md).",
         "",
         "| Upstream operation | Synthetic fixture case | Comparison |",
         "| --- | --- | --- |",
@@ -568,16 +611,16 @@ def render_markdown(inventory: dict[str, Any]) -> str:
             "",
             "## Next actions",
             "",
-            "1. Exercise the explicit CLI authority read end to end against an "
-            "isolated source; reconcile the selected MCP stock profile and "
-            "remaining operations against the target deployment.",
-            "2. Reuse socket-free tests for selected reads, authority writes "
-            "and account/session failures; cover the requester web journey "
-            "separately from the experimental authority API.",
-            "3. Verify a local isolated upstream workflow with synthetic "
-            "accounts and intercepted mail; separately authorize any live "
-            "site smoke. Keep `archive_cutover_allowed=false` until the "
-            "existing downstream acceptance gates pass.",
+            "1. Extend the verified CLI authority-read receipt path to the "
+            "remaining selected sources and reconcile the MCP stock profile "
+            "against each target deployment.",
+            "2. Resolve the pinned source's confirmation-link replay behavior, "
+            "qualify remaining session and challenge cases, and design any "
+            "requester MCP exposure separately from the authority API.",
+            "3. Retain the isolated requester and intercepted-mail tests; "
+            "separately authorize any live site smoke. Keep "
+            "`archive_cutover_allowed=false` until the existing downstream "
+            "acceptance gates pass.",
             "",
         ],
     )

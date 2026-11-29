@@ -5,6 +5,9 @@ Reference implementation: upstream Alaveteli commit
 The [coverage inventory](../../../docs/api-contract-inventory.md) records the
 current code and synthetic evidence. A FAQ describes a site's user experience;
 it does not establish the version or enabled features of another deployment.
+The [offline requester journey](requester-journey-evidence-20261122.md) now
+covers the ordinary Rust and CLI path, and records the pinned source's
+confirmation-link replay behavior and remaining gaps.
 
 | Actor and intent | Source-backed path | Contract and verification |
 | --- | --- | --- |

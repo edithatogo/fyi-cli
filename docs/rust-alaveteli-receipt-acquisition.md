@@ -17,11 +17,12 @@ The receipt v1 stores **two distinct digests**:
 - `responses[0].sha256`: SHA-256 of the exact returned HTTP entity bytes after HTTP transfer decoding, before JSON parsing
 - `result.sha256`: SHA-256 of the canonical typed `AlaveteliRequest` JSON projection with a trailing LF
 
-These bytes are **not a WARC HTTP exchange**; complete HTTP headers, redirect
-chains, attestation and signing are not captured. An unexpected encoded body is
+The raw response file is **not a WARC HTTP exchange**; complete HTTP headers,
+redirect chains, attestation and signing are not captured. An unexpected encoded body is
 retained unchanged but rejected for parsing. A 3xx response is captured as a
 failed acquisition without following its location. HTTP 304 is likewise a failed
-acquisition, without substituting cached bytes.
+acquisition, without substituting cached bytes. Only HTTP 200 can be a successful
+request acquisition; an unsolicited partial response is retained as a failure.
 
 The response URL stored in receipts has query values redacted and no credentials
 or fragment. Authentication headers and response bodies are never included in
@@ -47,6 +48,21 @@ fyi-cli verify-acquisition-receipt evidence/42-receipt.json \
   --raw-file evidence/42-response.bin \
   --result-file evidence/42-result.json
 ```
+
+Add `--wacz evidence/42.wacz --archive-link evidence/42-link.json` to the
+receipt-producing fetch to retain the observed response in a WACZ. Pass both
+options to `verify-acquisition-receipt` to verify the receipt, indexed WARC
+record, entity digest and WACZ fixity together. The original entity bytes are
+preserved, while HTTP framing is reconstructed and only the WARC writer's
+allowlisted response headers are retained. Source URLs are the receipt's
+redacted URLs. A 3xx response is recorded but its `Location` header is not
+retained or followed, so this is not redirect-chain capture. Authority response
+artifacts may contain private information and must remain in a private store.
+
+WACZ and link destinations must be fresh and cannot overlap the evidence,
+database or SQLite sidecar paths. The receipt is published before the WACZ and
+link. Failure during publication may leave an orphan WACZ or receipt; it never
+reports a successful archive without a link. These files are not a transaction.
 
 Evidence paths must be supplied together or not at all. Each acquisition requires
 three fresh files. Preflight rejects lexical aliases, nested output paths,
@@ -130,6 +146,6 @@ Python implementation on Python 3.15.1 with fixed clock and jitter inputs.
 
 The Rust 1.99.1 CI checks raw and normalized content against Python-origin v1 fixtures and rejects deliberate mutations without any network traffic. Mocked `SyncClient` tests cover the outbound GET, response digest, normalized result, denied responses, malformed IDs and 304 cache refusal.
 
-The following remain open under #309/#310–#314: complete Alaveteli/Python command semantic parity; integration of receipts into all Rust network commands and external indexes; repeatable fyi-archive old/new NZ shadow comparison; WARC/WACZ original HTTP and attachment byte linkage; cross-platform filesystem fault injection; legal/ethical upstream coordination; signed release/provenance manifests and archive cutover authorisation.
+The following remain open under #309/#310–#314: complete Alaveteli/Python command semantic parity; integration of receipts into all Rust network commands and external indexes; repeatable fyi-archive old/new NZ shadow comparison; complete response header, redirect-chain and attachment byte linkage; cross-platform filesystem fault injection; legal/ethical upstream coordination; signed release/provenance manifests and archive cutover authorisation.
 
 Do not treat this read-only single-request workflow as approval for unattended scraping, bulk retrieval, writes, or access to restricted data.

@@ -17,7 +17,6 @@ use fyi_core::search::{InMemorySearchIndex, SearchDocument, SearchIndex};
 use fyi_core::sync::{SearchOptions, SyncClient};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use time::{
@@ -28,6 +27,7 @@ use tokio::net::TcpListener;
 use tracing::Instrument;
 
 mod arguments;
+mod attachment_guard;
 mod remote_error;
 mod remote_reads;
 use remote_error::RemoteReadError;
@@ -36,6 +36,9 @@ mod observability_tests;
 pub mod policy;
 #[cfg(test)]
 mod schema_contract_tests;
+#[cfg(feature = "sdk-regression-fixture")]
+#[allow(dead_code)] // Executed only by the separately built fixture example.
+pub(crate) mod stock_sdk_fixture;
 mod telemetry;
 use policy::RemoteMcpPolicy;
 use telemetry::{DispatchOutcome, RemoteOperation};
@@ -1498,6 +1501,10 @@ fn remote_tool_definition(name: &str, description: &str) -> Value {
         "remote_get_request" => {
             properties["request_id"] =
                 json!({"type": "integer", "minimum": 1, "maximum": i64::MAX});
+            properties["include_receipt"] = json!({
+                "type": "boolean",
+                "description": "Perform a fresh bounded read and return a verified acquisition receipt."
+            });
             required.push("request_id");
         }
         "remote_list_authorities" => {
@@ -1623,6 +1630,10 @@ fn remote_output_schema(name: &str) -> Value {
         "remote_get_request" => {
             properties["request"] =
                 request_schema("The remote request returned by the source adapter.");
+            properties["acquisition_receipt"] = json!({
+                "type": "object",
+                "description": "Verified acquisition-receipt v1 for the complete fresh response."
+            });
             required.push("request");
         }
         "remote_list_authorities" => {
@@ -1715,18 +1726,27 @@ fn remote_output_schema(name: &str) -> Value {
         ]});
     }
     let result = json!({"type": "object", "properties": properties, "required": required, "additionalProperties": false});
+    let mut prepared_properties = json!({
+        "status": {"type": "string", "const": "prepared"},
+        "confirmation_token": {"type": "string", "minLength": 32, "maxLength": 32},
+        "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 128},
+        "expires_in_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+        "requires_commit": {"type": "boolean", "const": true}
+    });
+    if name == "remote_add_correspondence" {
+        prepared_properties["attachment_digests"] = json!({"type": "array", "maxItems": 8, "items": {
+            "type": "object", "properties": {
+                "bytes": {"type": "integer", "minimum": 0, "maximum": 52428800},
+                "sha256": {"type": "string", "minLength": 64, "maxLength": 64}
+            }, "required": ["bytes", "sha256"], "additionalProperties": false
+        }});
+    }
     json!({
         "type": "object",
         "oneOf": [
             {
                 "type": "object",
-                "properties": {
-                    "status": {"type": "string", "const": "prepared"},
-                    "confirmation_token": {"type": "string", "minLength": 32, "maxLength": 32},
-                    "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 128},
-                    "expires_in_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
-                    "requires_commit": {"type": "boolean", "const": true}
-                },
+                "properties": prepared_properties,
                 "required": ["status", "confirmation_token", "idempotency_key", "expires_in_seconds", "requires_commit"],
                 "additionalProperties": false
             },
@@ -3127,16 +3147,16 @@ async fn remote_commit_write(
                         .and_then(Value::as_str)
                         .map(str::to_string),
                 };
-                #[cfg(feature = "sdk-regression-fixture")]
-                let fixture_root = policy.stock_fixture_root(instance_id);
-                #[cfg(not(feature = "sdk-regression-fixture"))]
-                let fixture_root = None;
-                let attachments =
-                    validated_attachment_paths_with_root(&prepared.arguments, fixture_root)
-                        .await
-                        .map_err(anyhow::Error::msg)?;
+                let attachments = attachment_guard::load(
+                    policy,
+                    instance_id,
+                    &prepared.arguments,
+                    &prepared.attachments,
+                )
+                .await
+                .map_err(anyhow::Error::msg)?;
                 if let Some(key) = &authority_key {
-                    client.stock_add_correspondence(key, request_id, &payload, &attachments).await.map(
+                    client.stock_add_correspondence_with_attachment_bytes(key, request_id, &payload, attachments).await.map(
                         |response| json!({"instance_id": instance_id, "correspondence": response}),
                     )
                 } else if attachments.is_empty() {
@@ -3145,7 +3165,7 @@ async fn remote_commit_write(
                     )
                 } else {
                     client
-                    .add_correspondence_with_attachments(request_id, &payload, &attachments)
+                    .add_correspondence_with_attachment_bytes(request_id, &payload, attachments)
                     .await
                     .map(|response| json!({"instance_id": instance_id, "correspondence": response}))
                 }
@@ -3186,73 +3206,6 @@ async fn remote_commit_write(
     let result =
         execute_remote_operation(policy, permit, observed_operation, operation_future).await;
     gate.finish_durable(&prepared, result).await
-}
-
-#[cfg(test)]
-async fn validated_attachment_paths(arguments: &Value) -> Result<Vec<PathBuf>, String> {
-    validated_attachment_paths_with_root(arguments, None).await
-}
-
-async fn validated_attachment_paths_with_root(
-    arguments: &Value,
-    override_root: Option<&std::path::Path>,
-) -> Result<Vec<PathBuf>, String> {
-    let Some(values) = arguments.get("attachments") else {
-        return Ok(Vec::new());
-    };
-    let values = values
-        .as_array()
-        .ok_or_else(|| "attachments must be an array".to_string())?;
-    if values.len() > 8 {
-        return Err("attachments exceed the 8 file limit".into());
-    }
-    let root = override_root
-        .map(|path| path.as_os_str().to_owned())
-        .or_else(|| std::env::var_os("FYI_MCP_ATTACHMENT_ROOT"))
-        .ok_or_else(|| "FYI_MCP_ATTACHMENT_ROOT is required for attachment writes".to_string())?;
-    let root = tokio::fs::canonicalize(root)
-        .await
-        .map_err(|_| "attachment root is unavailable".to_string())?;
-    attachment_paths_under_root(&root, values).await
-}
-
-async fn attachment_paths_under_root(
-    root: &std::path::Path,
-    values: &[Value],
-) -> Result<Vec<PathBuf>, String> {
-    let mut paths = Vec::with_capacity(values.len());
-    for value in values {
-        let relative = value
-            .as_str()
-            .ok_or_else(|| "attachment paths must be strings".to_string())?;
-        if relative.is_empty()
-            || relative.len() > 1024
-            || relative.contains(['\0', ':'])
-            || relative
-                .split(['/', '\\'])
-                .any(|part| part.is_empty() || matches!(part, "." | ".."))
-        {
-            return Err("attachment path is invalid".into());
-        }
-        let mut checked = root.to_path_buf();
-        for component in relative.split(['/', '\\']) {
-            checked.push(component);
-            let metadata = tokio::fs::symlink_metadata(&checked)
-                .await
-                .map_err(|_| "attachment path is unavailable".to_string())?;
-            if metadata.file_type().is_symlink() {
-                return Err("attachment symlinks are not allowed".into());
-            }
-        }
-        let canonical = tokio::fs::canonicalize(&checked)
-            .await
-            .map_err(|_| "attachment path is unavailable".to_string())?;
-        if !canonical.starts_with(root) {
-            return Err("attachment path escapes FYI_MCP_ATTACHMENT_ROOT".into());
-        }
-        paths.push(canonical);
-    }
-    Ok(paths)
 }
 
 /// Built-in demo documents for the experimental `search_corpus` tool.

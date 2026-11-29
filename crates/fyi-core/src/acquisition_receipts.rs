@@ -574,7 +574,7 @@ pub fn build_sync_command_receipt(_input: SyncReceiptInput<'_>) -> Result<Value>
 }
 
 /// Preserve the host and path while redacting credential-bearing URL fields.
-fn sanitize_for_receipt(input: &reqwest::Url) -> Result<String> {
+pub(crate) fn sanitize_for_receipt(input: &reqwest::Url) -> Result<String> {
     ensure!(
         input.scheme() == "http" || input.scheme() == "https",
         "acquisition receipt URL requires HTTP(S)"
@@ -618,5 +618,37 @@ pub fn verify_receipt_raw_bytes(receipt: &Value, raw_body: &[u8]) -> Result<()> 
         string(first, "sha256")? == sha256_hex(raw_body),
         "raw HTTP response SHA-256 mismatch"
     );
+    Ok(())
+}
+
+pub const CONCATENATED_RESPONSE_ENCODING: &str = "concatenated-responses-v1";
+
+/// Verify each HTTP body in an explicitly tagged ordered response file.
+pub fn verify_receipt_concatenated_raw_bytes(receipt: &Value, mut raw: &[u8]) -> Result<()> {
+    verify_receipt(receipt)?;
+    ensure!(
+        receipt["command"] == "sync-pull-feed"
+            && receipt["request_bounds"]["raw_encoding"] == CONCATENATED_RESPONSE_ENCODING,
+        "receipt does not specify an ordered sync feed response file"
+    );
+    let responses = receipt["responses"]
+        .as_array()
+        .context("missing responses")?;
+    ensure!(
+        !responses.is_empty(),
+        "ordered response file requires a response"
+    );
+    for response in responses {
+        let byte_count = usize::try_from(integer(response, "bytes")?)?;
+        let (body, rest) = raw
+            .split_at_checked(byte_count)
+            .context("truncated response file")?;
+        ensure!(
+            string(response, "sha256")? == sha256_hex(body),
+            "raw HTTP response SHA-256 mismatch"
+        );
+        raw = rest;
+    }
+    ensure!(raw.is_empty(), "response file contains trailing bytes");
     Ok(())
 }

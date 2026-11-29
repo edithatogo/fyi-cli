@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::acquisition_receipts::{
-    canonical_json_bytes, verify_receipt, verify_receipt_raw_bytes, verify_receipt_result_bytes,
-    write_evidence_bytes_atomic, write_receipt_atomic,
+    canonical_json_bytes, sanitize_for_receipt, verify_receipt,
+    verify_receipt_concatenated_raw_bytes, verify_receipt_raw_bytes, verify_receipt_result_bytes,
+    write_evidence_bytes_atomic, write_receipt_atomic, CONCATENATED_RESPONSE_ENCODING,
 };
 use crate::provenance::sha256_hex;
 use anyhow::{bail, ensure, Context, Result};
@@ -13,6 +14,7 @@ use std::future::Future;
 use std::path::{Component, Path, PathBuf};
 
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_FEED_REQUESTS: usize = 100;
 
 /// Separate immutable files for a single fresh source response and its result.
 pub struct SyncPullEvidencePaths<'a> {
@@ -120,6 +122,60 @@ pub(super) struct SyncPullResponse {
     pub(super) url: Url,
     pub(super) headers: header::HeaderMap,
     pub(super) body: Vec<u8>,
+    pub(super) version: reqwest::Version,
+    pub(super) captured_at: time::OffsetDateTime,
+}
+
+fn require_complete_response(status: StatusCode, headers: &header::HeaderMap) -> Result<()> {
+    ensure!(
+        status == StatusCode::OK,
+        "sync source returned a status other than 200"
+    );
+    for value in headers.get_all(header::CONTENT_ENCODING) {
+        let encoding = value.to_str().context("invalid source content encoding")?;
+        ensure!(
+            encoding
+                .split(',')
+                .all(|part| part.trim().eq_ignore_ascii_case("identity")),
+            "unsupported sync content encoding"
+        );
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct FeedResponses {
+    raw: Vec<u8>,
+    responses: Vec<Value>,
+    incomplete: bool,
+}
+
+impl FeedResponses {
+    async fn observe<F, Fut>(&mut self, url: Url, fetch: &mut F) -> Result<Vec<u8>>
+    where
+        F: FnMut(Url, u64) -> Fut,
+        Fut: Future<Output = Result<SyncPullResponse>>,
+    {
+        let remaining = MAX_RESPONSE_BYTES - self.raw.len() as u64;
+        ensure!(remaining > 0, "sync feed response byte budget exhausted");
+        self.incomplete = true;
+        let response = fetch(url.clone(), remaining)
+            .await
+            .map_err(|_| anyhow!("sync feed source exchange incomplete"))?;
+        ensure!(
+            response.url == url && response.body.len() as u64 <= remaining,
+            "sync feed response differs from its approved request bounds"
+        );
+        self.responses.push(json!({
+            "url": sanitize_for_receipt(&url)?, "status": response.status.as_u16(),
+            "bytes": response.body.len(), "sha256": sha256_hex(&response.body),
+            "attempts": 1, "retry_delays_seconds": [],
+        }));
+        self.raw.extend_from_slice(&response.body);
+        self.incomplete = false;
+        require_complete_response(response.status, &response.headers)?;
+        Ok(response.body)
+    }
 }
 
 fn capture_http(identity: &crate::agent_runtime::ClientIdentity) -> Result<Client> {
@@ -171,27 +227,183 @@ impl SyncPullEvidenceClient {
     /// response, never a completed receipt. Parsed rate-limit signals are recorded
     /// separately from retries; this client does not retry or claim observed waits.
     pub async fn pull(&self, db: &DbPool, paths: &SyncPullEvidencePaths<'_>) -> Result<PullReport> {
-        self.pull_using(db, paths, |url| async move {
-            let response = self
-                .client
-                .send_guarded_with_limits(
-                    self.client
-                        .http
-                        .get(url)
-                        .header(header::ACCEPT_ENCODING, "identity"),
-                    Some(MAX_RESPONSE_BYTES),
-                    false,
-                    "sync_pull_evidence",
-                )
-                .await?;
-            Ok(SyncPullResponse {
-                status: response.source_status,
-                url: response.final_url,
-                headers: response.headers,
-                body: response.body,
-            })
+        self.pull_using(db, paths, |url| self.fetch_response(url))
+            .await
+    }
+
+    /// Pull once and archive its observed response alongside the receipt.
+    pub async fn pull_with_archive(
+        &self,
+        db: &DbPool,
+        paths: &SyncPullEvidencePaths<'_>,
+        archive: &crate::source_archive::SourceArchivePaths<'_>,
+    ) -> Result<PullReport> {
+        self.pull_using_archive(db, paths, Some(archive), |url| self.fetch_response(url))
+            .await
+    }
+
+    async fn fetch_response(&self, url: Url) -> Result<SyncPullResponse> {
+        self.fetch_response_bounded(url, MAX_RESPONSE_BYTES).await
+    }
+
+    async fn fetch_response_bounded(&self, url: Url, max_bytes: u64) -> Result<SyncPullResponse> {
+        let response = self
+            .client
+            .send_guarded_with_limits(
+                self.client
+                    .http
+                    .get(url)
+                    .header(header::ACCEPT_ENCODING, "identity"),
+                Some(max_bytes),
+                false,
+                "sync_pull_evidence",
+            )
+            .await?;
+        Ok(SyncPullResponse {
+            version: response.version,
+            captured_at: time::OffsetDateTime::now_utc(),
+            status: response.source_status,
+            url: response.final_url,
+            headers: response.headers,
+            body: response.body,
+        })
+    }
+
+    /// Validate the watched feed before opening the application database.
+    pub fn validate_feed_url(&self, feed_url: &str) -> Result<Url> {
+        let url = Url::parse(feed_url).map_err(|_| anyhow!("invalid watched feed URL"))?;
+        ensure!(
+            url.origin() == self.client.base_url.origin()
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.fragment().is_none(),
+            "watched feed must be on the configured source origin without credentials or fragments"
+        );
+        Ok(url)
+    }
+
+    /// Capture the incremental list, watched feed and its selected request bodies.
+    pub async fn pull_feed(
+        &self,
+        db: &DbPool,
+        feed_url: &str,
+        paths: &SyncPullEvidencePaths<'_>,
+    ) -> Result<Vec<PullReport>> {
+        self.pull_feed_using(db, feed_url, paths, |url, limit| {
+            self.fetch_response_bounded(url, limit)
         })
         .await
+    }
+
+    async fn pull_feed_using<F, Fut>(
+        &self,
+        db: &DbPool,
+        feed_url: &str,
+        paths: &SyncPullEvidencePaths<'_>,
+        mut fetch: F,
+    ) -> Result<Vec<PullReport>>
+    where
+        F: FnMut(Url, u64) -> Fut,
+        Fut: Future<Output = Result<SyncPullResponse>>,
+    {
+        let feed_url = self.validate_feed_url(feed_url)?;
+        preflight_sync_pull_evidence(paths, None)?;
+        let since = db.get_latest_sync_timestamp().await?;
+        let before = boundary_snapshot(since.as_deref())?;
+        let mut list_url = self.client.base_url.join("api/v2/request.json")?;
+        if let Some(since) = since.as_deref().filter(|value| !value.trim().is_empty()) {
+            list_url
+                .query_pairs_mut()
+                .append_pair("updated_since", since);
+        }
+        let started = now_rfc3339_millis_z();
+        let mut captures = FeedResponses::default();
+        let acquired: Result<_> = async {
+            let list = captures.observe(list_url, &mut fetch).await?;
+            let incremental = parse_request_list(serde_json::from_slice(&list)?)?;
+            let feed = captures.observe(feed_url.clone(), &mut fetch).await?;
+            let ids = request_ids_from_feed(std::str::from_utf8(&feed)?);
+            ensure!(
+                ids.len() <= MAX_FEED_REQUESTS,
+                "watched feed exceeds the request limit"
+            );
+            let mut watched = Vec::with_capacity(ids.len());
+            for id in ids {
+                ensure!(id > 0, "watched feed contains an invalid request ID");
+                let url = self
+                    .client
+                    .base_url
+                    .join(&format!("api/v2/request/{id}.json"))?;
+                let body = captures.observe(url, &mut fetch).await?;
+                let request: AlaveteliRequest = serde_json::from_slice(&body)?;
+                ensure!(
+                    request.id == id,
+                    "watched request response has a different ID"
+                );
+                watched.push(request);
+            }
+            Ok([("api", incremental), ("feed", watched)])
+        }
+        .await;
+        ensure!(
+            !captures.incomplete && !captures.responses.is_empty(),
+            "sync feed exchange incomplete; no receipt was published"
+        );
+        preflight_sync_pull_evidence(paths, None)?;
+        write_evidence_bytes_atomic(paths.raw, &captures.raw)?;
+
+        let outcome: Result<Vec<PullReport>> = async {
+            let mut reports = Vec::with_capacity(2);
+            for (source, requests) in acquired? {
+                let applied = apply_remote_requests(db, &requests).await?;
+                reports.push(PullReport {
+                    fetched: requests.len(),
+                    applied,
+                    source: source.to_string(),
+                });
+            }
+            Ok(reports)
+        }
+        .await;
+
+        let after = boundary_snapshot(db.get_latest_sync_timestamp().await?.as_deref())?;
+        let before_sha256 = sha256_hex(&canonical_json_bytes(&before)?);
+        let after_sha256 = sha256_hex(&canonical_json_bytes(&after)?);
+        let reports = outcome.as_ref().ok().map(|reports| {
+            reports.iter().map(|report| {
+            json!({"source": report.source, "fetched": report.fetched, "applied": report.applied})
+        }).collect::<Vec<_>>()
+        });
+        let status = if outcome.is_ok() {
+            "succeeded"
+        } else {
+            "failed"
+        };
+        let result = canonical_json_bytes(&json!({
+            "schema": "urn:fyi-cli:sync-pull-feed-result:1", "status": status, "reports": reports,
+            "checkpoint": {"before": before, "after": after},
+        }))?;
+        let mut receipt = json!({
+            "schema": "urn:fyi-cli:acquisition-receipt", "schema_version": "1.0.0",
+            "command": "sync-pull-feed", "adapter": {"id": "alaveteli-sync", "version": env!("CARGO_PKG_VERSION")},
+            "source": {"url": sanitize_for_receipt(&feed_url)?},
+            "request_bounds": {"raw_encoding": CONCATENATED_RESPONSE_ENCODING, "max_response_bytes": MAX_RESPONSE_BYTES, "max_feed_requests": MAX_FEED_REQUESTS, "redirects": 0, "retries": 0},
+            "started_at": started, "completed_at": now_rfc3339_millis_z(), "status": status,
+            "totals": {"requests": captures.responses.len(), "bytes": captures.raw.len(), "retries": 0},
+            "responses": captures.responses,
+            "rate_limit": {"name": null, "minimum_interval_seconds": null},
+            "checkpoint": {"before_sha256": before_sha256, "after_sha256": after_sha256},
+            "result": {"representation": "canonical_result_projection", "media_type": "application/json", "bytes": result.len(), "sha256": sha256_hex(&result)},
+        });
+        if outcome.is_err() {
+            receipt["failure"] = json!({"type": "SyncFeedPullFailed"});
+        }
+        receipt["receipt_sha256"] = json!(sha256_hex(&canonical_json_bytes(&receipt)?));
+        verify_receipt_concatenated_raw_bytes(&receipt, &captures.raw)?;
+        verify_receipt_result_bytes(&receipt, &result)?;
+        write_evidence_bytes_atomic(paths.result, &result)?;
+        write_receipt_atomic(paths.receipt, &receipt)?;
+        outcome
     }
 
     pub(super) async fn pull_using<F, Fut>(
@@ -204,7 +416,27 @@ impl SyncPullEvidenceClient {
         F: FnOnce(Url) -> Fut,
         Fut: Future<Output = Result<SyncPullResponse>>,
     {
+        self.pull_using_archive(db, paths, None, fetch).await
+    }
+
+    async fn pull_using_archive<F, Fut>(
+        &self,
+        db: &DbPool,
+        paths: &SyncPullEvidencePaths<'_>,
+        archive: Option<&crate::source_archive::SourceArchivePaths<'_>>,
+        fetch: F,
+    ) -> Result<PullReport>
+    where
+        F: FnOnce(Url) -> Fut,
+        Fut: Future<Output = Result<SyncPullResponse>>,
+    {
         preflight_sync_pull_evidence(paths, None)?;
+        if let Some(archive) = archive {
+            crate::source_archive::preflight_source_archive(
+                archive,
+                &[paths.raw, paths.result, paths.receipt],
+            )?;
+        }
         let since = db.get_latest_sync_timestamp().await?;
         let before = boundary_snapshot(since.as_deref())?;
         let since_digest = before["updated_since_sha256"].clone();
@@ -249,6 +481,11 @@ impl SyncPullEvidenceClient {
             source_url.set_query(Some("REDACTED"));
         }
         source_url.set_fragment(None);
+        let archive_headers = response
+            .headers
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.as_bytes().to_vec()))
+            .collect::<Vec<_>>();
         let raw = response.body;
         // A source wait can allow evidence locations to change. Recheck before
         // publishing any response bytes or applying any database updates.
@@ -257,19 +494,7 @@ impl SyncPullEvidenceClient {
             .context("sync response could not be saved; no receipt was published")?;
 
         let outcome: Result<PullReport> = async {
-            ensure!(
-                status.is_success(),
-                "sync source returned a non-success status"
-            );
-            for value in response.headers.get_all(header::CONTENT_ENCODING) {
-                let encoding = value.to_str().context("invalid source content encoding")?;
-                ensure!(
-                    encoding
-                        .split(',')
-                        .all(|part| part.trim().eq_ignore_ascii_case("identity")),
-                    "unsupported sync content encoding"
-                );
-            }
+            require_complete_response(status, &response.headers)?;
             let value: Value = serde_json::from_slice(&raw).context("invalid sync source JSON")?;
             let requests = parse_request_list(value)?;
             let applied = apply_remote_requests(db, &requests).await?;
@@ -322,6 +547,21 @@ impl SyncPullEvidenceClient {
         verify_receipt_result_bytes(&receipt, &result_bytes)?;
         write_evidence_bytes_atomic(paths.result, &result_bytes)?;
         write_receipt_atomic(paths.receipt, &receipt)?;
+        if let Some(archive) = archive {
+            crate::source_archive::write_source_archive(
+                &receipt,
+                &crate::archive_format::HttpResource {
+                    kind: "source-response",
+                    url: &response_url,
+                    status: status.as_u16(),
+                    headers: &archive_headers,
+                    payload: &raw,
+                    captured_at: response.captured_at,
+                    http_version: response.version,
+                },
+                archive,
+            )?;
+        }
         outcome
     }
 }
@@ -383,6 +623,97 @@ mod lineage_tests {
         .unwrap()
     }
 
+    #[tokio::test]
+    async fn feed_pull_receipt_binds_every_response_in_order() {
+        let client = SyncPullEvidenceClient::new("https://source.invalid").unwrap();
+        let db = database().await;
+        let evidence = EvidenceFixture::new();
+        let list = request_body(&[1]);
+        let feed = b"<rss><channel><item><link>https://source.invalid/request/2</link></item></channel></rss>";
+        let request = br#"{"id":2,"title":"Fictional request","body":"Fictional body","updated_at":"2026-01-02T00:00:00Z"}"#;
+        let mut replies = [list.as_slice(), feed.as_slice(), request.as_slice()].into_iter();
+        let report = client
+            .pull_feed_using(
+                &db,
+                "https://source.invalid/feed",
+                &evidence.paths(),
+                |url, _| {
+                    let body = replies.next().expect("unexpected extra capture").to_vec();
+                    async move {
+                        Ok(SyncPullResponse {
+                            status: StatusCode::OK,
+                            url,
+                            body,
+                            headers: header::HeaderMap::new(),
+                            version: reqwest::Version::HTTP_11,
+                            captured_at: time::OffsetDateTime::now_utc(),
+                        })
+                    }
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            report.iter().map(|row| row.fetched).collect::<Vec<_>>(),
+            [1, 1]
+        );
+        assert!(replies.next().is_none());
+        assert!(db.get_request(1).await.unwrap().is_some());
+        assert!(db.get_request(2).await.unwrap().is_some());
+        let receipt: Value = serde_json::from_slice(&fs::read(&evidence.receipt).unwrap()).unwrap();
+        assert_eq!(receipt["totals"]["requests"], 3);
+        assert_eq!(
+            receipt["responses"][2]["url"],
+            "https://source.invalid/api/v2/request/2.json"
+        );
+        let raw = fs::read(&evidence.raw).unwrap();
+        assert_eq!(
+            raw,
+            [list.as_slice(), feed.as_slice(), request.as_slice()].concat()
+        );
+        crate::acquisition_receipts::verify_receipt_concatenated_raw_bytes(&receipt, &raw).unwrap();
+        verify_receipt_result_bytes(&receipt, &fs::read(&evidence.result).unwrap()).unwrap();
+        let mut changed = raw;
+        changed[list.len()] ^= 1;
+        assert!(
+            crate::acquisition_receipts::verify_receipt_concatenated_raw_bytes(&receipt, &changed)
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn incomplete_feed_leaves_the_incremental_list_unapplied() {
+        let client = SyncPullEvidenceClient::new("https://source.invalid").unwrap();
+        let db = database().await;
+        let evidence = EvidenceFixture::new();
+        let result = client
+            .pull_feed_using(
+                &db,
+                "https://source.invalid/feed",
+                &evidence.paths(),
+                |url, _| async {
+                    ensure!(
+                        url.path() == "/api/v2/request.json",
+                        "synthetic connection lost"
+                    );
+                    Ok(SyncPullResponse {
+                        status: StatusCode::OK,
+                        url,
+                        body: request_body(&[1]),
+                        headers: header::HeaderMap::new(),
+                        version: reqwest::Version::HTTP_11,
+                        captured_at: time::OffsetDateTime::now_utc(),
+                    })
+                },
+            )
+            .await;
+        assert!(result.is_err());
+        assert!(db.get_request(1).await.unwrap().is_none());
+        assert!(!evidence.raw.exists());
+        assert!(!evidence.result.exists());
+        assert!(!evidence.receipt.exists());
+    }
+
     fn boundary(value: Option<&str>) -> Value {
         json!({
             "schema": "urn:fyi-cli:sync-boundary:1",
@@ -404,6 +735,64 @@ mod lineage_tests {
     }
 
     #[tokio::test]
+    async fn pull_archive_links_the_observed_response_and_checkpoint() {
+        let db = database().await;
+        let files = EvidenceFixture::new();
+        let wacz = files._directory.path().join("capture.wacz");
+        let link = files._directory.path().join("link.json");
+        let archive = crate::source_archive::SourceArchivePaths {
+            wacz: &wacz,
+            link: &link,
+        };
+        let client = SyncPullEvidenceClient::new("https://example.test").unwrap();
+        let report = client
+            .pull_using_archive(&db, &files.paths(), Some(&archive), |url| async move {
+                Ok(SyncPullResponse {
+                    version: reqwest::Version::HTTP_11,
+                    captured_at: time::OffsetDateTime::now_utc(),
+                    status: StatusCode::OK,
+                    url,
+                    headers: header::HeaderMap::new(),
+                    body: request_body(&[1]),
+                })
+            })
+            .await
+            .unwrap();
+        assert_eq!(report.applied, 1);
+        let (receipt, result) = files.read();
+        assert_ne!(
+            receipt["checkpoint"]["before_sha256"],
+            receipt["checkpoint"]["after_sha256"]
+        );
+        assert_eq!(result["applied"], 1);
+        crate::source_archive::verify_source_archive(&receipt, &wacz, &link).unwrap();
+    }
+
+    #[tokio::test]
+    async fn partial_list_response_does_not_apply_or_advance_checkpoint() {
+        let db = database().await;
+        let files = EvidenceFixture::new();
+        let client = SyncPullEvidenceClient::new("https://example.test").unwrap();
+        assert!(client
+            .pull_using(&db, &files.paths(), |url| async move {
+                Ok(SyncPullResponse {
+                    version: reqwest::Version::HTTP_11,
+                    captured_at: time::OffsetDateTime::now_utc(),
+                    status: StatusCode::PARTIAL_CONTENT,
+                    url,
+                    headers: header::HeaderMap::new(),
+                    body: request_body(&[1]),
+                })
+            })
+            .await
+            .is_err());
+        assert!(db.get_latest_sync_timestamp().await.unwrap().is_none());
+        let (receipt, _) = files.read();
+        assert_eq!(receipt["status"], "failed");
+        assert_eq!(receipt["responses"][0]["status"], 206);
+    }
+
+    #[tokio::test]
     async fn successful_pull_binds_before_and_after_redacted_boundaries() {
         let db = database().await;
         let files = EvidenceFixture::new();
@@ -412,6 +801,8 @@ mod lineage_tests {
             .pull_using(&db, &files.paths(), |url| async move {
                 assert!(url.query().is_none());
                 Ok(SyncPullResponse {
+                    version: reqwest::Version::HTTP_11,
+                    captured_at: time::OffsetDateTime::now_utc(),
                     status: StatusCode::OK,
                     url,
                     headers: header::HeaderMap::new(),
@@ -437,6 +828,8 @@ mod lineage_tests {
         client
             .pull_using(&db, &files.paths(), |url| async move {
                 Ok(SyncPullResponse {
+                    version: reqwest::Version::HTTP_11,
+                    captured_at: time::OffsetDateTime::now_utc(),
                     status: StatusCode::OK,
                     url,
                     headers: header::HeaderMap::new(),
@@ -481,6 +874,8 @@ mod lineage_tests {
             let error = client
                 .pull_using(&db, &files.paths(), |url| async move {
                     Ok(SyncPullResponse {
+                        version: reqwest::Version::HTTP_11,
+                        captured_at: time::OffsetDateTime::now_utc(),
                         status: StatusCode::TOO_MANY_REQUESTS,
                         url,
                         headers,
@@ -533,6 +928,8 @@ mod lineage_tests {
         assert!(client
             .pull_using(&db, &files.paths(), |url| async move {
                 Ok(SyncPullResponse {
+                    version: reqwest::Version::HTTP_11,
+                    captured_at: time::OffsetDateTime::now_utc(),
                     status: StatusCode::OK,
                     url,
                     headers: header::HeaderMap::new(),
@@ -565,6 +962,8 @@ mod lineage_tests {
                         .await
                         .unwrap();
                     Ok(SyncPullResponse {
+                        version: reqwest::Version::HTTP_11,
+                        captured_at: time::OffsetDateTime::now_utc(),
                         status: StatusCode::OK,
                         url,
                         headers: header::HeaderMap::new(),
@@ -589,6 +988,8 @@ mod lineage_tests {
                 fs::write(&files.result, b"preserved concurrent evidence").unwrap();
                 async move {
                     Ok(SyncPullResponse {
+                        version: reqwest::Version::HTTP_11,
+                        captured_at: time::OffsetDateTime::now_utc(),
                         status: StatusCode::OK,
                         url,
                         headers: header::HeaderMap::new(),
@@ -636,6 +1037,8 @@ mod lineage_tests {
                     });
                     writer_tx.send(writer).unwrap();
                     Ok(SyncPullResponse {
+                        version: reqwest::Version::HTTP_11,
+                        captured_at: time::OffsetDateTime::now_utc(),
                         status: StatusCode::OK,
                         url,
                         headers: header::HeaderMap::new(),
@@ -681,6 +1084,8 @@ mod lineage_tests {
                 std::os::unix::fs::symlink(&target, &evidence).unwrap();
                 async move {
                     Ok(SyncPullResponse {
+                        version: reqwest::Version::HTTP_11,
+                        captured_at: time::OffsetDateTime::now_utc(),
                         status: StatusCode::OK,
                         url,
                         headers: header::HeaderMap::new(),

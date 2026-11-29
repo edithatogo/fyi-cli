@@ -1,4 +1,4 @@
-# Receipt evidence for a single sync pull
+# Receipt evidence for sync pulls
 
 The Rust CLI supports an acquisition receipt for one incremental API list
 request using `fyi-cli sync pull --receipt <receipt> --raw-file <response>
@@ -22,7 +22,15 @@ projection; the stored incremental boundary is represented by a digest. Use
 `fyi-cli verify-acquisition-receipt <receipt> --raw-file <response>
 --result-file <result>` to check both files offline.
 
-A complete HTTP error, redirect or parse/application failure produces a failed
+For this single API response, add `--wacz <capture.wacz> --archive-link <link>`
+to the pull and to the offline verifier. The WACZ preserves the observed entity
+bytes and permitted response headers; the link binds its indexed record to the
+receipt. Fresh output paths must not overlap the database, its sidecars or the
+other evidence paths. Receipt, WACZ and link publication are not a transaction;
+inspect retained files and database state after an error. The WARC reconstructs
+HTTP framing and does not retain `Location`, so it is not a redirect-chain proof.
+
+A complete response other than HTTP 200, or a parse/application failure, produces a failed
 receipt when the evidence can be published. An incomplete exchange cannot be
 represented honestly by receipt v1 and produces no receipt. A filesystem error
 or interruption can also leave partial evidence. Applying a list currently
@@ -69,7 +77,21 @@ application. A file appearing or a parent becoming a symlink during that wait
 causes rejection. Use an operator-owned directory tree; the path checks are not
 a general defense against every concurrent hostile directory replacement.
 
-This increment covers only the incremental API list. Sync push and feed-based
-receipt requests continue to fail before source or database I/O. Actual adaptive
-pacing waits are not yet recorded. Full network-command coverage, attachment/WARC linkage and
-downstream shadow parity remain open under #310.
+## Watched feed pulls
+
+Add `--feed-url <url>` to receipt mode to capture the incremental API list, one
+same-origin watched feed and the detail responses for up to 100 numeric request
+IDs selected by the existing feed parser. The client bounds the combined bodies
+to 16 MiB, verifies each detail response's request ID and saves all observed
+bytes before applying any records. An incomplete exchange leaves the database
+records untouched. A complete HTTP or parsing failure produces a failed receipt
+when the evidence is publishable.
+
+The raw file concatenates the exact response bodies in receipt order. The same
+`verify-acquisition-receipt` command uses their individual lengths and digests to
+detect truncation, unexpected trailing bytes or a changed body. Feed receipts
+also bind the observed database boundary and the canonical result. WACZ output
+is available for the single API-list form.
+
+Sync push receipts remain open under #310, along with composite archive capture,
+batch WACZ linkage and downstream shadow parity.

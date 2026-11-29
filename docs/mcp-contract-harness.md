@@ -231,9 +231,11 @@ array/requests/results pagination variants, exact query encoding, unchanged
 local state, state-precondition match/mismatch, payload/scope binding and replay
 denial, confined attachment path separators and exact multipart bytes, explicit
 unsafe path classes, and private typed source errors. Every example uses fresh
-synthetic state and asserts exact source request counts. A state preflight is
-still GET followed by PUT; these tests do not establish server compare-and-set
-or attachment immutability under filesystem races.
+synthetic state and asserts exact source request counts. Those generated tests
+exercise the legacy provider's GET-then-PUT preflight, which does not establish
+server compare-and-set. Current stock state changes are blocked; current MCP
+attachment commits bind and verify prepared bytes as described in the
+[operator guide](remote-mcp-security.md).
 
 The 1 MiB and 64-message input limits are deterministic input bounds. They do
 not independently establish a process memory limit. Six stdio platform/compiler
@@ -389,7 +391,8 @@ the track evidence. No second source harness or source changes were introduced.
 | Source request/byte guardrails | Oversized small response and blocked next request; exact one-request allowance | Multi-chunk cancellation/peak memory and MCP-to-source budget propagation |
 | HTTP cache | Reuse on 304, error responses do not replace a valid entry | Corrupt cache metadata/body or filesystem cache injection |
 | Timeout and retry | Pacing wait rejected beyond runtime; exhausted retry queue/dirty-state outcomes; merged #459 exercises stalled header/body deadlines and connection closure | Complete retry-attempt accounting and shared raw-transfer/time allowances |
-| Remote state update | Invalid/stale state produces no PUT; matching preflight permits PUT | Atomic server-side comparison during a concurrent state change |
+| Legacy remote state update | Invalid/stale state produces no PUT; matching preflight permits PUT | Atomic server-side comparison during a concurrent state change |
+| Stock remote state update | Explicit state changes are blocked before source I/O | Server-enforced conditional update needed to restore the capability |
 | Error privacy | Status errors exclude response bodies | Privacy for the absent transfer/cache fault cases |
 
 Merged #459 subsequently added deterministic mid-body disconnect, malformed

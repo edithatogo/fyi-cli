@@ -1,0 +1,17 @@
+{
+  "request_id": 9,
+  "upstream_revision": "3966415f0b2a9f445fa3bb25c06eaeb75ded6609",
+  "cli_fixture_binary_sha256": "8e5166e62f53e111086cda2a69d259f4afc50fa4bd59f7e59e4ecf640491c925",
+  "cli_verifier_binary_sha256": "44003eed384f15f4d1e085a370e6c564e7d6f90f8f0f1a270bbd88346e807e2f",
+  "raw_sha256": "d51cf76314a10ea3d521681104deced938b233de46022f3fc8b54a8b613bce97",
+  "raw_bytes": 371,
+  "result_sha256": "5e9023ea0c6728c58165d7b2e73f55ddfa20af17ec2aaddd52a4b8cc24c66660",
+  "result_bytes": 253,
+  "receipt_sha256": "c955f963ae0f0964d1269110a14bacf4cb2d151675176bf1cbadb71f6f69eb58",
+  "receipt_file_sha256": "8c462edb14f52b555b0c6c586ab938224cfd4c06f90c1d17b6eecbccbfd74df2",
+  "source_exact_bytes": true,
+  "cli_verifier": "passed",
+  "tamper_rejections": 3,
+  "nonfixture_key_rejected_without_output": true,
+  "network": "denied except private PostgreSQL and Redis Unix sockets"
+}

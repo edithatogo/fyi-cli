@@ -483,10 +483,13 @@ async fn attachment_path_checks_reject_escape_and_in_root_symlinks() {
     .await
     .unwrap();
     let root = tokio::fs::canonicalize(&directory).await.unwrap();
-    let paths = attachment_paths_under_root(&root, &[json!("nested/synthetic.txt")])
-        .await
+    let inspected = attachment_guard::inspect_for_test(&root, &[json!("nested/synthetic.txt")])
+        .ok()
         .unwrap();
-    assert_eq!(paths, vec![root.join("nested/synthetic.txt")]);
+    assert_eq!(
+        inspected[0].sha256,
+        fyi_core::provenance::sha256_hex(b"synthetic fixture only")
+    );
     for path in [
         "../private-marker",
         "/private-marker",
@@ -494,27 +497,27 @@ async fn attachment_path_checks_reject_escape_and_in_root_symlinks() {
         "C:\\private-marker",
         "nested\\..\\private-marker",
     ] {
-        let error = attachment_paths_under_root(&root, &[json!(path)])
-            .await
-            .unwrap_err();
+        let error = attachment_guard::inspect_for_test(&root, &[json!(path)])
+            .err()
+            .unwrap();
         assert!(!error.contains("private-marker"));
     }
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(root.join("nested/synthetic.txt"), root.join("link.txt"))
             .unwrap();
-        assert_eq!(
-            attachment_paths_under_root(&root, &[json!("link.txt")])
-                .await
-                .unwrap_err(),
-            "attachment symlinks are not allowed"
+        assert!(
+            attachment_guard::inspect_for_test(&root, &[json!("link.txt")])
+                .err()
+                .unwrap()
+                .contains("symlink")
         );
         std::os::unix::fs::symlink(root.join("nested"), root.join("linkdir")).unwrap();
-        assert_eq!(
-            attachment_paths_under_root(&root, &[json!("linkdir/synthetic.txt")])
-                .await
-                .unwrap_err(),
-            "attachment symlinks are not allowed"
+        assert!(
+            attachment_guard::inspect_for_test(&root, &[json!("linkdir/synthetic.txt")])
+                .err()
+                .unwrap()
+                .contains("symlink")
         );
     }
     tokio::fs::remove_dir_all(directory).await.unwrap();
@@ -532,21 +535,26 @@ async fn attachment_validation_enforces_count_limit_and_string_items() {
 
     let too_many: Vec<Value> = (0..9).map(|i| json!(format!("file-{i}.txt"))).collect();
     assert_eq!(
-        validated_attachment_paths(&json!({"attachments": too_many}))
-            .await
-            .unwrap_err(),
+        attachment_guard::inspect_for_test(&root, &too_many)
+            .err()
+            .unwrap(),
         "attachments exceed the 8 file limit"
     );
     assert_eq!(
-        attachment_paths_under_root(&root, &[json!(123)])
-            .await
-            .unwrap_err(),
+        attachment_guard::inspect_for_test(&root, &[json!(123)])
+            .err()
+            .unwrap(),
         "attachment paths must be strings"
     );
     assert_eq!(
-        validated_attachment_paths(&json!({"attachments": "not-an-array"}))
-            .await
-            .unwrap_err(),
+        attachment_guard::prepare(
+            &policy(true, true, 1024),
+            "synthetic",
+            &json!({"attachments": "not-an-array"})
+        )
+        .await
+        .err()
+        .unwrap(),
         "attachments must be an array"
     );
 

@@ -7,6 +7,7 @@
 //! The synchronous methods remain the in-memory confirmation state machine;
 //! production dispatch uses the asynchronous durable methods below.
 
+use super::attachment_guard::AttachmentDigest;
 use crate::policy::{RemoteCapability, RemoteMcpPolicy, RemoteRequestPermit};
 use crate::write_journal::{WriteJournal, WriteScope};
 use fyi_core::security::generate_totp_secret;
@@ -28,6 +29,7 @@ pub struct PreparedWrite {
     pub operation: String,
     pub arguments: Value,
     pub idempotency_key: String,
+    pub(crate) attachments: Vec<AttachmentDigest>,
 }
 
 impl std::fmt::Debug for PreparedWrite {
@@ -117,7 +119,27 @@ impl RemoteWriteGate {
         operation: &str,
         arguments: &Value,
     ) -> Result<Value, String> {
-        let result = self.prepare(policy, instance_id, operation, arguments);
+        let result = async {
+            policy
+                .authorize_cached_result(instance_id, RemoteCapability::Write)
+                .map_err(|error| error.to_string())?;
+            validated_arguments(arguments, instance_id)?;
+            reject_unsafe_stock_state(policy, instance_id, operation, arguments)?;
+            let attachments = if operation == "remote_add_correspondence" {
+                super::attachment_guard::prepare(policy, instance_id, arguments).await?
+            } else {
+                Vec::new()
+            };
+            self.prepare_with_clock(
+                policy,
+                instance_id,
+                operation,
+                arguments,
+                attachments,
+                Instant::now,
+            )
+        }
+        .await;
         let Some(journal) = &self.journal else {
             return result;
         };
@@ -222,7 +244,22 @@ impl RemoteWriteGate {
         operation: &str,
         arguments: &Value,
     ) -> Result<Value, String> {
-        self.prepare_with_clock(policy, instance_id, operation, arguments, Instant::now)
+        if operation == "remote_add_correspondence"
+            && arguments
+                .get("attachments")
+                .and_then(Value::as_array)
+                .is_some_and(|items| !items.is_empty())
+        {
+            return Err("attachment writes require inspected preparation".into());
+        }
+        self.prepare_with_clock(
+            policy,
+            instance_id,
+            operation,
+            arguments,
+            Vec::new(),
+            Instant::now,
+        )
     }
 
     #[cfg(test)]
@@ -234,7 +271,14 @@ impl RemoteWriteGate {
         arguments: &Value,
         now: Instant,
     ) -> Result<Value, String> {
-        self.prepare_with_clock(policy, instance_id, operation, arguments, || now)
+        self.prepare_with_clock(
+            policy,
+            instance_id,
+            operation,
+            arguments,
+            Vec::new(),
+            || now,
+        )
     }
 
     fn prepare_with_clock(
@@ -243,6 +287,7 @@ impl RemoteWriteGate {
         instance_id: &str,
         operation: &str,
         arguments: &Value,
+        attachments: Vec<AttachmentDigest>,
         clock: impl FnOnce() -> Instant,
     ) -> Result<Value, String> {
         policy
@@ -254,6 +299,7 @@ impl RemoteWriteGate {
         ) {
             return Err("unsupported remote write operation".into());
         }
+        reject_unsafe_stock_state(policy, instance_id, operation, arguments)?;
         let arguments = validated_arguments(arguments, instance_id)?;
         let idempotency_key = arguments["idempotency_key"]
             .as_str()
@@ -264,6 +310,7 @@ impl RemoteWriteGate {
             operation: operation.to_string(),
             arguments,
             idempotency_key,
+            attachments,
         };
         let key = WriteKey::from(&prepared);
         let mut entries = self
@@ -277,7 +324,9 @@ impl RemoteWriteGate {
             WriteState::InFlight | WriteState::Completed(_) => true,
         });
         if let Some(entry) = entries.get(&key) {
-            if entry.prepared.arguments != prepared.arguments {
+            if entry.prepared.arguments != prepared.arguments
+                || entry.prepared.attachments != prepared.attachments
+            {
                 return Err("idempotency_key is already bound to different write arguments".into());
             }
             return match &entry.state {
@@ -289,6 +338,7 @@ impl RemoteWriteGate {
                         token,
                         &prepared.idempotency_key,
                         remaining(*created_at, now).unwrap_or_default(),
+                        &prepared.attachments,
                     ))
                 }
                 WriteState::InFlight => {
@@ -324,7 +374,12 @@ impl RemoteWriteGate {
         }) {
             return Err("secure confirmation token generation failed".into());
         }
-        let response = prepared_response(&token, &prepared.idempotency_key, CONFIRMATION_TTL);
+        let response = prepared_response(
+            &token,
+            &prepared.idempotency_key,
+            CONFIRMATION_TTL,
+            &prepared.attachments,
+        );
         entries.insert(
             key,
             WriteEntry {
@@ -476,6 +531,7 @@ impl RemoteWriteGate {
             .ok_or_else(|| "write confirmation was not consumed".to_string())?;
         if !matches!(entry.state, WriteState::InFlight)
             || entry.prepared.arguments != prepared.arguments
+            || entry.prepared.attachments != prepared.attachments
         {
             return Err("write result does not match a consumed confirmation".into());
         }
@@ -488,6 +544,22 @@ impl RemoteWriteGate {
         entry.state = WriteState::Completed(result);
         Ok(())
     }
+}
+
+fn reject_unsafe_stock_state(
+    policy: &RemoteMcpPolicy,
+    instance_id: &str,
+    operation: &str,
+    arguments: &Value,
+) -> Result<(), String> {
+    if policy.is_stock_alaveteli(instance_id)
+        && (operation == "remote_update_state"
+            || (operation == "remote_add_correspondence"
+                && arguments.get("state").is_some_and(|state| !state.is_null())))
+    {
+        return Err("stock state changes require a server-enforced atomic condition".into());
+    }
+    Ok(())
 }
 
 fn validated_arguments(arguments: &Value, instance_id: &str) -> Result<Value, String> {
@@ -554,14 +626,26 @@ fn remaining(created_at: Instant, now: Instant) -> Option<Duration> {
     (elapsed < CONFIRMATION_TTL).then(|| CONFIRMATION_TTL - elapsed)
 }
 
-fn prepared_response(token: &str, key: &str, remaining: Duration) -> Value {
-    json!({
+fn prepared_response(
+    token: &str,
+    key: &str,
+    remaining: Duration,
+    attachments: &[AttachmentDigest],
+) -> Value {
+    let mut response = json!({
         "status": "prepared",
         "confirmation_token": token,
         "idempotency_key": key,
         "expires_in_seconds": remaining.as_secs().max(1),
         "requires_commit": true,
-    })
+    });
+    if !attachments.is_empty() {
+        response["attachment_digests"] = json!(attachments
+            .iter()
+            .map(|item| json!({"bytes":item.bytes, "sha256":item.sha256}))
+            .collect::<Vec<_>>());
+    }
+    response
 }
 
 fn same_token(left: &str, right: &str) -> bool {
@@ -829,6 +913,7 @@ mod tests {
             operation: OPERATION.into(),
             arguments: args("k1"),
             idempotency_key: "k1".into(),
+            attachments: Vec::new(),
         };
         assert!(gate.remember_result(&forged, json!({"id": 7})).is_err());
         let prepared = gate

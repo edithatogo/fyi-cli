@@ -1,0 +1,69 @@
+{
+  "attachments": [
+    {
+      "filename": "report.txt",
+      "sha256": "5a2853511205ae236d5a5b9d3b16e3e980ef825c82bc20dba0f16d97fb20daba"
+    }
+  ],
+  "events": [
+    "sent",
+    "response",
+    "followup_sent",
+    "response",
+    "status_update"
+  ],
+  "incoming_bodies": [
+    "Fictional first response.\n",
+    "Fictional response with attachment.\n"
+  ],
+  "mail_deliveries_during_import": 0,
+  "mail_delivery_method": "test",
+  "mail_probe_intercepted": true,
+  "outgoing_bodies": [
+    "Please provide the fictional records for 2025.",
+    "Fictional follow-up."
+  ],
+  "rails_environment": "test",
+  "request_count": 1,
+  "request_id": 9,
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/api/v2/request.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/request/9.json"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/request/9.json"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/request/9.json"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/request/9.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/request/9.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/request/9.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/request/9.json"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/request/9/update.json"
+    }
+  ],
+  "status": "successful",
+  "title": "Fictional records"
+}

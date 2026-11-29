@@ -158,7 +158,7 @@ Reconcile fresh heads before integration; do not overwrite either source owner.
 ## Closure
 
 Implementation and automated acceptance are verified at the revision above.
-PR #494 remains subject to its final-head checks and review. The track stays
-in progress until the manual checkpoint and merge lifecycle are complete. Broader
-#169/#171/#173 write atomicity, platform TLS, filesystem cache and whole-process
-memory questions are not closed by this read increment.
+PR [#494](https://github.com/edithatogo/fyi-cli/pull/494) merged as
+`efd232f48235013645170e49c9fefec4bb7306b9`, verified on `master` on 29 November
+2026. The operator checks and the broader #169/#171/#173 work on write atomicity,
+platform TLS, filesystem cache and whole-process memory remain open.

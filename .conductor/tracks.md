@@ -223,7 +223,7 @@ This file tracks all major tracks for the project. Each track has its own detail
 - [~] **Track: Alaveteli MCP coverage and requester journeys**
   *Link: [./tracks/alaveteli-mcp-coverage-20261122/](./tracks/alaveteli-mcp-coverage-20261122/index.md)*
   *Description: Source-backed MCP fixtures, requester lifecycle, authority-read receipt integration and existing archive cutover gates.*
-  *Status: Stock reference fixture and authority-read receipt integration at `c32e6cf`; actual MCP/source and requester journeys remain open. [Executable plan](./tracks/alaveteli-mcp-coverage-20261122/plan.md) · [Workflow map](./tracks/alaveteli-mcp-coverage-20261122/workflow-map.md).*
+  *Status: Stock MCP and CLI authority-read receipt paths have isolated pinned-upstream evidence. The fictional Rust/CLI requester journey covers account, request, response, attachment and follow-up. MCP attachments are bound to prepared digests; explicit stock state changes are blocked pending server-enforced atomicity. Source confirmation replay and remaining phase/cutover gaps keep the track open. [Executable plan](./tracks/alaveteli-mcp-coverage-20261122/plan.md) · [Requester evidence](./tracks/alaveteli-mcp-coverage-20261122/requester-journey-evidence-20261122.md) · [Workflow map](./tracks/alaveteli-mcp-coverage-20261122/workflow-map.md).*
 
 - [~] **Track: fyi-api-coverage-audit** (REOPENED IN CONDUCTOR 2026-11-22; historical PR #126)
   *Issue: #37 (historically closed; GitHub state unchanged)*
@@ -259,7 +259,7 @@ This file tracks all major tracks for the project. Each track has its own detail
   *Description: Default-deny capability policy, kill switch, circuit breaker, redacted audit/trace/metrics, and operator controls for remote MCP operations.*
   *Priority: critical*
 
-- [~] **Track: remote-mcp-read-surface** (IN PROGRESS 2026-11-17; read contract implemented in PR #494 at `0f80180`; all required/platform checks passed; manual review checkpoint and merge pending)
+- [~] **Track: remote-mcp-read-surface** (IN PROGRESS; guarded read contract merged in PR #494 as `efd232f`; operator acceptance remains open)
   *GitHub parent: [#169](https://github.com/edithatogo/fyi-cli/issues/169)*
   *GitHub issue: [#170](https://github.com/edithatogo/fyi-cli/issues/170)*
   *Link: [./tracks/remote-mcp-read-surface-20260711/](./tracks/remote-mcp-read-surface-20260711/)*

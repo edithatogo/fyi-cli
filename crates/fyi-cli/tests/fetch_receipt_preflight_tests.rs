@@ -169,3 +169,96 @@ fn valid_fresh_paths_reach_source_validation_without_database_creation() {
     assert!(!workspace.0.join("pacing.db").exists());
     assert!(!raw.exists() && !result.exists() && !receipt.exists());
 }
+
+#[test]
+fn fetch_archive_rejects_existing_and_database_sidecar_paths_before_io() {
+    let workspace = Workspace::new();
+    let wacz = workspace.0.join("capture.wacz");
+    fs::write(&wacz, b"existing").unwrap();
+    for (archive, link) in [
+        (wacz.clone(), workspace.0.join("link.json")),
+        (
+            workspace.0.join("new.wacz"),
+            workspace.0.join("pacing.db-wal"),
+        ),
+        (
+            workspace.0.join("pacing.db-wal/nested.wacz"),
+            workspace.0.join("new-link.json"),
+        ),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_fyi-cli"))
+            .args(["fetch-request-page", "42", "--base-url", "not a URL"])
+            .arg("--shared-rate-limit-db")
+            .arg(workspace.0.join("pacing.db"))
+            .arg("--raw-file")
+            .arg(workspace.0.join("response.raw"))
+            .arg("--result-file")
+            .arg(workspace.0.join("result.json"))
+            .arg("--receipt")
+            .arg(workspace.0.join("receipt.json"))
+            .arg("--wacz")
+            .arg(archive)
+            .arg("--archive-link")
+            .arg(link)
+            .output()
+            .unwrap();
+        workspace.assert_preflight_error(&output, "Invalid archive evidence paths");
+        assert_eq!(fs::read(&wacz).unwrap(), b"existing");
+    }
+}
+
+#[test]
+fn public_resource_rejects_unsafe_paths_and_database_aliases_before_io() {
+    let workspace = Workspace::new();
+    let database = workspace.0.join("pacing.db");
+    let invoke = |kind: &str, path: &str, link: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_fyi-cli"))
+            .args([
+                "fetch-source-resource",
+                path,
+                "--kind",
+                kind,
+                "--base-url",
+                "https://source.example.test",
+            ])
+            .arg("--shared-rate-limit-db")
+            .arg(&database)
+            .arg("--raw-file")
+            .arg(workspace.0.join("response.raw"))
+            .arg("--result-file")
+            .arg(workspace.0.join("result.json"))
+            .arg("--receipt")
+            .arg(workspace.0.join("receipt.json"))
+            .arg("--wacz")
+            .arg(workspace.0.join("capture.wacz"))
+            .arg("--archive-link")
+            .arg(link)
+            .output()
+            .unwrap()
+    };
+    for path in [
+        "https://elsewhere.example.test/attachments/a",
+        "/attachments/../private",
+        "/attachments/a?key=secret",
+    ] {
+        let output = invoke("attachment", path, &workspace.0.join("link.json"));
+        assert!(!output.status.success());
+        assert!(!database.exists());
+        assert!(fs::read_dir(&workspace.0).unwrap().next().is_none());
+    }
+    let output = invoke(
+        "authority-feed",
+        "/feed/body/fictional-agency?key=secret",
+        &workspace.0.join("link.json"),
+    );
+    workspace.assert_preflight_error(&output, "invalid authority-feed path");
+    let output = invoke(
+        "attachment",
+        "/attachments/a",
+        &workspace.0.join("pacing.db-wal"),
+    );
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("archive paths overlap"));
+    assert!(!database.exists());
+    assert!(fs::read_dir(&workspace.0).unwrap().next().is_none());
+}

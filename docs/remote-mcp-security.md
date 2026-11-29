@@ -44,24 +44,26 @@ operator configuration, not an MCP argument; the bot token is not used as an
 authority key. Unknown profile IDs and missing or invalid keys fail closed.
 Selecting the profile grants no read or write capability by itself.
 
-This profile changes `remote_get_request`, `remote_create_request`,
-`remote_add_correspondence` and `remote_update_state` to the pinned authority
-API's `k`, routes and form fields. Other remote read tools keep their existing
+This profile uses the pinned authority API's `k`, routes and form fields for
+`remote_get_request`, `remote_create_request` and `remote_add_correspondence`.
+Stock `remote_update_state` is disabled. Other remote read tools keep their existing
 provider behavior and need separate qualification. Stock create rejects
-nonempty tags, and request-direction correspondence rejects attachments and
-state, which the stock controller cannot faithfully apply. Returned import URLs
+nonempty tags, request-direction correspondence rejects attachments, and all
+stock correspondence rejects an explicit `state`. Returned import URLs
 must identify the configured host and carry no credentials, query or fragment.
 The pinned controller can return HTTP URLs as data even for an HTTPS API; the
 adapter never follows them. A deployment with a different public host requires
-separate compatibility work. The existing state allowlist remains
-`waiting_response`, `rejected`, `successful` and `partially_successful`;
-other upstream states have not been qualified here.
+separate compatibility work. The legacy profile's state allowlist remains
+`waiting_response`, `rejected`, `successful` and `partially_successful`.
 
 The normal allowlist, capability checks, prepare/commit confirmation, durable
-idempotency journal and attachment limits still apply. Stock state updates read
-and compare the current status first and forward any ETag as `If-Match`, but the
-pinned stock endpoint does not implement an atomic compare-and-set. A change
-between the read and update can therefore be overwritten. The authority key
+idempotency journal and attachment limits still apply. The pinned stock endpoint
+does not implement atomic compare-and-set, so both standalone state updates and
+the correspondence `state` field are rejected before source I/O. Stock
+correspondence without that field remains available and may cause the source's
+normal automatic status calculation. Re-enable explicit stock state changes
+only after a server-enforced conditional update is implemented and qualified.
+The authority key
 identifies a public body, not an authenticated requester account. Stock source
 operations use the built-in no-redirect, no-retry transport; opaque custom HTTP
 clients without that transport cannot perform stock writes.
@@ -144,9 +146,14 @@ upstream instance needs one; token values are never included in responses or
 telemetry.
 
 Attachment writes additionally require `FYI_MCP_ATTACHMENT_ROOT`. Paths are
-relative to that canonical directory; symlinks, traversal, unsupported MIME
-types, more than eight files, files over 50 MiB, and aggregate payloads over
-100 MiB are rejected before any remote request is sent.
+relative to that operator-controlled directory; handle-relative opens reject
+symlinks and traversal. Unsupported MIME types, more than eight files, files
+over 50 MiB, and aggregate payloads over 100 MiB are rejected before dispatch.
+Preparation reports each file's byte count and SHA-256 in input order. At commit
+the server reopens and reads each file under the root, compares its bytes with
+the prepared digest, and builds the multipart request from those same in-memory
+bytes. A changed or unavailable file fails before any source request. The
+confirmation and digests remain process-local; no attachment data is journaled.
 
 The confirmation cache is bounded and process-local: unused tokens expire in
 300 seconds; accepted tokens bind the exact preparation; invalid tokens do not
@@ -155,10 +162,12 @@ process exit, with 128 total entries and 64 KiB serialized preparation/result
 limits. Completed replay does not spend another request allowance. A separate
 durable reservation prevents the same scope from dispatching after restart.
 
-Attachment path checks reject observed symlinks before canonicalization.
-Because the source API subsequently reopens paths, content changes between
-preparation and submission and filesystem races remain unverified. The MCP
-contract track records this boundary as a closure dependency.
+Two attachment scans may run concurrently. This bounds scans, not total process
+memory: admitted uploads hold their verified bytes while constructing the source
+request. The configured root and its parent remain trusted operator resources.
+The capability-based directory-relative open prevents traversal and symlink
+replacement below that root; it does not defend against a compromised service
+account or a maliciously replaced root itself.
 
 ## Durable write state and recovery
 
@@ -223,7 +232,8 @@ There is deliberately no automated tombstone deletion or uncertain-write retry.
 After restart a recorded success is also denied, since private results are not
 stored for replay. Rollback to a process-local-only binary would remove the
 durability guarantee: keep writes disabled during such a rollback and retain the
-journal. This local contract does not establish remote idempotency, atomic
-upstream compare-and-set or immutable attachment bytes.
+journal. This local contract does not establish remote idempotency or a server
+compare-and-set. Stock state updates remain disabled until that server capability
+is qualified.
 
 Issue: https://github.com/edithatogo/fyi-cli/issues/172
