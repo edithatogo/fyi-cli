@@ -11,6 +11,7 @@ use thiserror::Error;
 
 pub const SCHEMA_VERSION: &str = "1.0.0";
 const LEGACY_IDENTITY: &str = "legacy-python-v1";
+const NZ_EVENT_SOURCE: &str = "urn:fyi-cli:site:fyi.org.nz";
 type EventDigests = BTreeMap<String, Value>;
 
 #[derive(Debug, Error)]
@@ -196,6 +197,24 @@ fn checkpoint_digests(value: &Value) -> Result<EventDigests, ProcessEventError> 
         .collect())
 }
 
+fn is_nz_archive_source(source: &str) -> bool {
+    source == NZ_EVENT_SOURCE
+        || source
+            .strip_prefix("fyi-cli-real-backfill-")
+            .is_some_and(|offset| {
+                !offset.is_empty()
+                    && offset.len() <= 20
+                    && offset.bytes().all(|byte| byte.is_ascii_digit())
+            })
+}
+
+fn previous_event_source(entry: Option<&Value>, legacy_identity: bool) -> &str {
+    match entry.and_then(|value| value["source"].as_str()) {
+        Some(source) if legacy_identity => source,
+        _ => NZ_EVENT_SOURCE,
+    }
+}
+
 fn load_checkpoint(path: Option<&Path>) -> Result<(EventDigests, bool), ProcessEventError> {
     let Some(path) = path.filter(|path| path.exists()) else {
         return Ok((BTreeMap::new(), false));
@@ -206,7 +225,17 @@ fn load_checkpoint(path: Option<&Path>) -> Result<(EventDigests, bool), ProcessE
         Some(value) if value.as_str() == Some(LEGACY_IDENTITY) => true,
         _ => return Err(ProcessEventError::InvalidCheckpoint),
     };
-    Ok((checkpoint_digests(&checkpoint)?, legacy))
+    let digests = checkpoint_digests(&checkpoint)?;
+    if legacy {
+        for entry in digests.values() {
+            if let Some(source) = entry.get("source") {
+                if !source.as_str().is_some_and(is_nz_archive_source) {
+                    return Err(ProcessEventError::InvalidCheckpoint);
+                }
+            }
+        }
+    }
+    Ok((digests, legacy))
 }
 
 fn continuation_digest(mut event: Value) -> Result<String, ProcessEventError> {
@@ -250,6 +279,7 @@ fn load_legacy_checkpoint(
             || entry
                 .get("deleted")
                 .is_some_and(|value| !value.is_boolean())
+            || entry.get("source").is_some()
         {
             return Err(ProcessEventError::InvalidCheckpoint);
         }
@@ -285,6 +315,13 @@ fn load_legacy_checkpoint(
             .is_some_and(|revision| revision > 0 && Some(revision) <= entry["revision"].as_u64())
             && entry["digest"] == digest(bytes)
         {
+            let source = event["source_order"]["source"]
+                .as_str()
+                .filter(|source| is_nz_archive_source(source))
+                .ok_or(ProcessEventError::LegacyCheckpointMismatch)?;
+            if source != NZ_EVENT_SOURCE {
+                entry["source"] = json!(source);
+            }
             event["operation"] = json!("upsert");
             entry["digest"] = json!(continuation_digest(event)?);
             unverified.remove(&id);
@@ -526,6 +563,8 @@ fn export_with_checkpoint(
             if !current.insert(event_id.clone()) && legacy_identity {
                 return Err(ProcessEventError::LegacyCheckpointMismatch);
             }
+            let old = previous.get(event_id.as_str());
+            let source = previous_event_source(old, legacy_identity);
             let (event_timestamp, timestamp_status) = timestamp(raw);
             let mut event = json!({
                 "schema_version": SCHEMA_VERSION,
@@ -536,7 +575,7 @@ fn export_with_checkpoint(
                 "timestamp": event_timestamp,
                 "timestamp_status": timestamp_status,
                 "source_order": {
-                    "source": "urn:fyi-cli:site:fyi.org.nz",
+                    "source": source,
                     "request_sequence": request_id,
                     "event_sequence": index
                 },
@@ -552,7 +591,6 @@ fn export_with_checkpoint(
             } else {
                 digest(serde_json::to_vec(&event)?)
             };
-            let old = previous.get(event_id.as_str());
             let previous_revision = old
                 .and_then(|value| value.get("revision"))
                 .and_then(Value::as_u64)
@@ -573,10 +611,11 @@ fn export_with_checkpoint(
                     .ok_or(ProcessEventError::InvalidCheckpoint)?
             };
             event["revision"] = json!(revision);
-            digests.insert(
-                event_id,
-                json!({"digest": event_digest, "revision": revision}),
-            );
+            let mut entry = json!({"digest": event_digest, "revision": revision});
+            if source != NZ_EVENT_SOURCE {
+                entry["source"] = json!(source);
+            }
+            digests.insert(event_id, entry);
             if !unchanged {
                 events.push(event);
             }
@@ -628,7 +667,7 @@ fn export_with_checkpoint(
                 ),
                 "logical_request_id": logical_id.clone(),
                 "source_order": {
-                    "source": "urn:fyi-cli:site:fyi.org.nz",
+                    "source": NZ_EVENT_SOURCE,
                     "request_sequence": request_id,
                     "attachment_sequence": index
                 },
@@ -657,6 +696,7 @@ fn export_with_checkpoint(
                 .unwrap_or(1)
                 .checked_add(1)
                 .ok_or(ProcessEventError::InvalidCheckpoint)?;
+            let source = previous_event_source(Some(old), legacy_identity);
             events.push(json!({
                 "schema_version": SCHEMA_VERSION,
                 "event_id": event_id,
@@ -664,7 +704,7 @@ fn export_with_checkpoint(
                 "activity": "removed",
                 "timestamp": captured_at,
                 "source_order": {
-                    "source": "urn:fyi-cli:site:fyi.org.nz",
+                    "source": source,
                     "request_sequence": 0,
                     "event_sequence": events.len()
                 },
@@ -672,10 +712,11 @@ fn export_with_checkpoint(
                 "operation": "delete",
                 "revision": revision
             }));
-            digests.insert(
-                event_id.clone(),
-                json!({"digest": old.get("digest").cloned().unwrap_or(Value::Null), "revision": revision, "deleted": true}),
-            );
+            let mut entry = json!({"digest": old["digest"], "revision": revision, "deleted": true});
+            if source != NZ_EVENT_SOURCE {
+                entry["source"] = json!(source);
+            }
+            digests.insert(event_id.clone(), entry);
         }
     }
     let fresh = migration.is_some();
