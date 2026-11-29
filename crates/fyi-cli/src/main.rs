@@ -1580,7 +1580,6 @@ fn handle_sync_command(
             receipt,
             raw_file,
             result_file,
-            feed_url,
             db,
             wacz,
             archive_link,
@@ -1594,9 +1593,6 @@ fn handle_sync_command(
                 return Err("sync receipt transport evidence requires --receipt, --raw-file and --result-file together".into());
             }
             if let (Some(receipt), Some(raw), Some(result)) = (receipt, raw_file, result_file) {
-                if feed_url.is_some() && wacz.is_some() {
-                    return Err("WACZ output requires a single-response sync pull".into());
-                }
                 if db.starts_with("sqlite:") {
                     return Err("sync pull evidence requires a filesystem database path".into());
                 }
@@ -1668,13 +1664,6 @@ fn handle_sync_command(
                 let paths = fyi_core::sync::SyncPullEvidencePaths {
                     raw: Path::new(raw), result: Path::new(result), receipt: Path::new(receipt),
                 };
-                if let Some(feed_url) = feed_url {
-                    let reports = client.pull_feed(&pool, feed_url, &paths).await.map_err(|_| {
-                        "sync feed pull failed; inspect any saved evidence and database state"
-                    })?;
-                    print_pull_reports(&reports, &config, output_format)?;
-                    return Ok(());
-                }
                 let archive = match (wacz.as_deref(), archive_link.as_deref()) {
                     (Some(wacz), Some(link)) => Some(fyi_core::source_archive::SourceArchivePaths {
                         wacz: Path::new(wacz), link: Path::new(link),
@@ -1682,6 +1671,17 @@ fn handle_sync_command(
                     (None, None) => None,
                     _ => return Err("WACZ and archive link must be supplied together".into()),
                 };
+                if let Some(feed_url) = feed_url {
+                    let outcome = match archive.as_ref() {
+                        Some(archive) => client.pull_feed_with_archive(&pool, feed_url, &paths, archive).await,
+                        None => client.pull_feed(&pool, feed_url, &paths).await,
+                    };
+                    let reports = outcome.map_err(|_| {
+                        "sync feed pull failed; inspect any saved evidence and database state"
+                    })?;
+                    print_pull_reports(&reports, &config, output_format)?;
+                    return Ok(());
+                }
                 let outcome = match archive.as_ref() {
                     Some(archive) => client.pull_with_archive(&pool, &paths, archive).await,
                     None => client.pull(&pool, &paths).await,
