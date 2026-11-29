@@ -9,14 +9,14 @@ against a deployed site, its TLS/routing, a fork, or its optional challenges.
 Start a long-lived process with a trusted private pipe to its standard input:
 
 ```text
-fyi-cli requester-session --base-url https://your-qualified-source.example --enable-writes
+fyi-cli requester-session --base-url https://your-qualified-source.example --enable-writes --write-journal data/private/requester-attempts
 ```
 
 Send one JSON object per line and read one JSON response per line. Supply
 credentials and confirmation URLs only through the private pipe; do not put
 them in command arguments, shell history, logs or committed files. The
-process keeps its cookie jar, pending draft and duplicate-attempt fingerprints
-in memory and discards them on exit. A session has a one-hour, 256-request and
+process keeps its cookie jar and pending draft in memory and discards them on
+exit. A session has a one-hour, 256-request and
 64 MiB cumulative response budget. Output from `read` includes the requested
 correspondence, so handle that output as potentially sensitive.
 
@@ -34,15 +34,16 @@ The supported actions are:
 | `read` | `request_slug` | Returns correspondence and attachment indices with their incoming-message IDs. |
 | `download` | `index`, `output` | Saves a listed attachment without clobbering an existing file and returns its SHA-256 and byte count. |
 
-Writes are disabled unless `--enable-writes` is supplied. Registration,
+Writes require `--enable-writes` and a private `--write-journal` directory.
+Use the same trusted directory across the operator's sessions so a restarted
+process sees the earlier attempt. The parent directory must already exist.
+Registration,
 confirmation and each send also require `authorize: true`; preview uses a form
 POST but does not send an authority message. The command does not automatically
-retry writes. It reserves an attempt before sending, so an incomplete exchange
-must be reconciled with the source before another session attempts it. Local
-fingerprints prevent repeated attempts only within the running process; the
-pinned source rejected an exact duplicate request and the client rejected an
-exact duplicate follow-up in the isolated test. This is not a durable,
-cross-process idempotency guarantee.
+retry writes. The client atomically creates and flushes a content-free
+reservation before dispatch. Identical actions on the same origin are rejected
+when a process shares that journal. The journal retains a reservation after an
+incomplete exchange so another process cannot retry it automatically.
 
 The source can redirect after saving a message whose email failed. The client
 checks the pinned source's subsequent success notice rather than treating the
@@ -52,11 +53,9 @@ saved the message: reconcile it before attempting another send. Even a
 an external recipient received the email.
 
 The pinned source accepted the same confirmation link in a fresh session after
-logout. The client rejects repeating that link in one process but cannot revoke
-it at the source. Treat confirmation links as secrets and do not rely on
-single-use or expiry until the selected provider has fixed and qualified that
-behavior. Unsupported CAPTCHA, MFA or altered forms stop the flow; this client
-does not bypass or complete such challenges. Attachment downloads are limited
+logout. The shared journal blocks replay through participating clients. Treat
+the link as a secret until the provider qualifies server-side single-use and
+expiry. Unsupported CAPTCHA, MFA or altered forms stop the flow. Attachment downloads are limited
 to 16 MiB and require a same-origin source link; delayed or redirected downloads
 are rejected and are not retried automatically. Use a trusted output directory.
 The pinned requester forms do not offer an outgoing attachment field; the

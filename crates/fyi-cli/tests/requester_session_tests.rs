@@ -49,3 +49,19 @@ fn requester_session_rejects_private_origins_before_network() {
         .unwrap();
     assert!(!output.status.success());
 }
+
+#[test]
+fn requester_writes_require_a_durable_journal() {
+    let output = Command::new(env!("CARGO_BIN_EXE_fyi-cli"))
+        .args([
+            "requester-session",
+            "--base-url",
+            "https://source.invalid",
+            "--enable-writes",
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--write-journal"));
+}

@@ -149,6 +149,8 @@ async fn main() -> Result<()> {
         .as_str()
         .ok_or_else(|| anyhow!("authority missing"))?;
     let mut requester = client(bridge.clone())?;
+    let journal_root = tempfile::tempdir()?;
+    let journal = journal_root.path().join("attempts");
     ensure!(
         matches!(
             requester
@@ -158,7 +160,7 @@ async fn main() -> Result<()> {
         ),
         "default write guard failed"
     );
-    requester.enable_writes();
+    requester.enable_writes(&journal)?;
     ensure!(
         matches!(
             requester
@@ -228,16 +230,15 @@ async fn main() -> Result<()> {
         .logout()
         .await
         .context("logout after confirmation")?;
-    // The pinned source itself accepts the same confirmation in a fresh
-    // session; retain that finding instead of presenting the local guard as
-    // server-side revocation.
     let mut replay = client(bridge.clone())?;
-    replay.enable_writes();
-    replay
-        .confirm(link, true)
-        .await
-        .context("probe upstream replay")?;
-    replay.logout().await.context("logout replay session")?;
+    replay.enable_writes(&journal)?;
+    ensure!(
+        matches!(
+            replay.confirm(link, true).await,
+            Err(RequesterError::DuplicateAttempt)
+        ),
+        "reopened journal accepted a confirmation replay"
+    );
     ensure!(
         matches!(
             requester.login(&email, "wrong-fictional-password").await,
@@ -333,7 +334,7 @@ async fn main() -> Result<()> {
         .login(&other_email, &password)
         .await
         .context("login other requester")?;
-    other.enable_writes();
+    other.enable_writes(&journal)?;
     ensure!(
         other
             .preview_request(slug, &title, request_body)

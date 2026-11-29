@@ -212,8 +212,18 @@ pub enum Commands {
     RequesterSession {
         #[arg(long)]
         base_url: String,
-        #[arg(long, help = "Allow individually authorized requester writes")]
+        #[arg(
+            long,
+            requires = "write_journal",
+            help = "Allow individually authorized requester writes"
+        )]
         enable_writes: bool,
+        #[arg(
+            long,
+            requires = "enable_writes",
+            help = "Private directory shared by this operator's requester sessions"
+        )]
+        write_journal: Option<String>,
     },
     #[command(about = "Acquire request JSON, with optional pinned authority profile")]
     FetchRequestPage {
@@ -820,9 +830,14 @@ fn run_cli(
         }
         Commands::RequesterSession {
             base_url,
-            enable_writes,
+            write_journal,
+            ..
         } => {
-            if let Err(error) = requester::run(base_url, *enable_writes, configure_requester) {
+            if let Err(error) = requester::run(
+                base_url,
+                write_journal.as_deref().map(Path::new),
+                configure_requester,
+            ) {
                 eprintln!("Requester session failed: {error}");
                 std::process::exit(1);
             }

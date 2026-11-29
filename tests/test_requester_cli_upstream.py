@@ -128,6 +128,8 @@ def exercise() -> None:
                 "--base-url",
                 "https://source.invalid",
                 "--enable-writes",
+                "--write-journal",
+                str(tmp_path / "requester-journal"),
             ],
             cwd=ROOT,
             stdin=subprocess.PIPE,

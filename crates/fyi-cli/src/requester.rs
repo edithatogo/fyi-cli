@@ -60,6 +60,8 @@ impl Session {
                 Ok(json!({"status":"confirmation_required"}))
             }
             "confirm" => {
+                self.pending = None;
+                self.attachments.clear();
                 self.client
                     .confirm(text(message, "confirmation_url")?, authorized(message))
                     .await
@@ -191,15 +193,15 @@ fn wipe(value: &mut Value) {
 
 pub(crate) fn run(
     base_url: &str,
-    enable_writes: bool,
+    write_journal: Option<&Path>,
     configure: fn(RequesterClient) -> RequesterClient,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if std::io::stdin().is_terminal() {
         return Err("requester session requires a private input pipe".into());
     }
     let mut client = configure(RequesterClient::new(base_url)?);
-    if enable_writes {
-        client.enable_writes();
+    if let Some(journal) = write_journal {
+        client.enable_writes(journal)?;
     }
     let mut session = Session {
         client,

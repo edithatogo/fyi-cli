@@ -9,6 +9,8 @@ use crate::provenance::sha256_hex;
 use reqwest::cookie::{CookieStore, Jar};
 use scraper::{Html, Selector};
 use std::collections::{BTreeMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use zeroize::Zeroize;
 
@@ -29,8 +31,10 @@ pub enum RequesterError {
     ChallengeRequired,
     #[error("the source rejected or did not confirm the operation")]
     Rejected,
-    #[error("this action was already attempted in this session")]
+    #[error("this action was already attempted in the requester journal")]
     DuplicateAttempt,
+    #[error("the private requester write journal is unavailable")]
+    WriteJournalUnavailable,
     #[error("the source returned an unexpected or unsafe response")]
     InvalidResponse,
     #[error("the source exchange failed or was incomplete")]
@@ -171,9 +175,8 @@ impl Page {
 pub struct RequesterClient {
     source: SyncClient,
     cookies: Arc<Jar>,
-    writes_enabled: bool,
     authenticated: bool,
-    attempts: HashSet<String>,
+    write_journal: Option<PathBuf>,
 }
 
 /// A reviewed new-request draft bound to the source's preview form.
@@ -283,15 +286,40 @@ impl RequesterClient {
         Ok(Self {
             source,
             cookies: Arc::new(Jar::default()),
-            writes_enabled: false,
             authenticated: false,
-            attempts: HashSet::new(),
+            write_journal: None,
         })
     }
 
-    /// Explicitly enable requester writes for this client instance.
-    pub fn enable_writes(&mut self) {
-        self.writes_enabled = true;
+    /// Enable writes with a trusted private directory shared by this operator's sessions.
+    pub fn enable_writes(&mut self, journal: &Path) -> R<()> {
+        self.write_journal = None;
+        let mut directory = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            directory.mode(0o700);
+        }
+        match directory.create(journal) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(_) => return Err(RequesterError::WriteJournalUnavailable),
+        }
+        let metadata =
+            fs::symlink_metadata(journal).map_err(|_| RequesterError::WriteJournalUnavailable)?;
+        if !metadata.is_dir() {
+            return Err(RequesterError::WriteJournalUnavailable);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if metadata.permissions().mode() & 0o077 != 0 {
+                return Err(RequesterError::WriteJournalUnavailable);
+            }
+        }
+        self.write_journal =
+            Some(fs::canonicalize(journal).map_err(|_| RequesterError::WriteJournalUnavailable)?);
+        Ok(())
     }
 
     #[cfg(feature = "sdk-regression-fixture")]
@@ -307,7 +335,7 @@ impl RequesterClient {
     }
 
     fn authorize(&self, approved: bool) -> R<()> {
-        if !self.writes_enabled {
+        if self.write_journal.is_none() {
             return Err(RequesterError::Disabled);
         }
         if !approved {
@@ -316,17 +344,40 @@ impl RequesterClient {
         Ok(())
     }
 
-    fn reserve(&mut self, action: &str, fields: &[&str]) -> R<()> {
-        let mut bytes = action.as_bytes().to_vec();
-        for value in fields {
+    fn reserve(&self, action: &str, fields: &[&str]) -> R<()> {
+        let journal = self
+            .write_journal
+            .as_ref()
+            .ok_or(RequesterError::Disabled)?;
+        let origin = self.source.base_url.origin().ascii_serialization();
+        let mut bytes = format!("fyi-requester-v1:{action}").into_bytes();
+        for value in std::iter::once(origin.as_str()).chain(fields.iter().copied()) {
             bytes.extend_from_slice(&(value.len() as u64).to_be_bytes());
             bytes.extend_from_slice(value.as_bytes());
         }
         let fingerprint = sha256_hex(&bytes);
         bytes.zeroize();
-        if !self.attempts.insert(fingerprint) {
-            return Err(RequesterError::DuplicateAttempt);
+        let mut file = fs::OpenOptions::new();
+        file.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            file.mode(0o600);
         }
+        let reservation = file.open(journal.join(fingerprint)).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::AlreadyExists {
+                RequesterError::DuplicateAttempt
+            } else {
+                RequesterError::WriteJournalUnavailable
+            }
+        })?;
+        reservation
+            .sync_all()
+            .map_err(|_| RequesterError::WriteJournalUnavailable)?;
+        #[cfg(unix)]
+        fs::File::open(journal)
+            .and_then(|directory| directory.sync_all())
+            .map_err(|_| RequesterError::WriteJournalUnavailable)?;
         Ok(())
     }
 
@@ -493,8 +544,8 @@ impl RequesterClient {
     }
 
     /// Consume one same-origin confirmation link after explicit authorization.
-    /// The upstream may accept the link again outside this process; callers must
-    /// treat it as a secret and the local replay guard is not server revocation.
+    /// The local write journal records the attempt. Treat the link as a secret
+    /// because the upstream may still accept it outside this journal.
     pub async fn confirm(&mut self, confirmation_url: &str, approved: bool) -> R<()> {
         self.authorize(approved)?;
         // A pre-existing session must not make an invalid link look successful.
@@ -590,9 +641,7 @@ impl RequesterClient {
         title: &str,
         body: &str,
     ) -> R<PreparedRequesterRequest> {
-        if !self.writes_enabled {
-            return Err(RequesterError::Disabled);
-        }
+        self.authorize(true)?;
         self.require_session().await?;
         if !valid_slug(authority_slug)
             || title.trim().is_empty()
@@ -798,9 +847,7 @@ impl RequesterClient {
         incoming_id: i64,
         body: &str,
     ) -> R<PreparedRequesterFollowup> {
-        if !self.writes_enabled {
-            return Err(RequesterError::Disabled);
-        }
+        self.authorize(true)?;
         self.require_session().await?;
         if !valid_slug(slug)
             || incoming_id <= 0
@@ -904,6 +951,32 @@ impl RequesterClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reservation_survives_reopening_and_stays_scoped_to_the_origin() {
+        let root = tempfile::tempdir().unwrap();
+        let journal = root.path().join("attempts");
+        let reserve = |origin: &str| {
+            let mut client = RequesterClient::new(origin).unwrap();
+            client.enable_writes(&journal).unwrap();
+            client.reserve("followup", &["fictional", "7", "Fictional message"])
+        };
+        assert_eq!(reserve("https://source.invalid"), Ok(()));
+        assert_eq!(
+            reserve("https://source.invalid"),
+            Err(RequesterError::DuplicateAttempt)
+        );
+        assert_eq!(reserve("https://other.invalid"), Ok(()));
+        let reservations: Vec<_> = fs::read_dir(&journal)
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(reservations.len(), 2);
+        for reservation in reservations {
+            assert_eq!(reservation.file_name().len(), 64);
+            assert_eq!(reservation.metadata().unwrap().len(), 0);
+        }
+    }
 
     #[test]
     fn extracts_only_a_named_form_and_rejects_challenges() {
