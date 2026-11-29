@@ -16,6 +16,9 @@ use zeroize::Zeroize;
 
 const HTML_LIMIT: u64 = 2 * 1024 * 1024;
 const ATTACHMENT_LIMIT: u64 = 16 * 1024 * 1024;
+const AUTHENTICATOR_PATH: &str = "/profile/sign_in/two_factor";
+const CAPTCHA_FIELDS: &str =
+    ".g-recaptcha, [data-sitekey], input[name*=captcha], iframe[src*=recaptcha]";
 type R<T> = std::result::Result<T, RequesterError>;
 
 /// Fixed, non-sensitive requester failures; server bodies and credentials are omitted.
@@ -27,6 +30,8 @@ pub enum RequesterError {
     AuthorizationRequired,
     #[error("an authenticated requester session is required")]
     SessionRequired,
+    #[error("an authenticator code is required")]
+    AuthenticatorRequired,
     #[error("the source requires an unsupported user-mediated challenge")]
     ChallengeRequired,
     #[error("the source rejected or did not confirm the operation")]
@@ -55,15 +60,17 @@ impl Drop for Form {
 }
 
 fn parse_form(html: &str, id: &str) -> R<Form> {
+    parse_selected_form(html, &format!(r#"form[id="{id}"]"#), "input[name*=otp]")
+}
+
+fn parse_selected_form(html: &str, selector: &str, unsupported_otp: &str) -> R<Form> {
     let document = Html::parse_document(html);
-    let forms = Selector::parse("form").map_err(|_| RequesterError::InvalidResponse)?;
+    let forms = Selector::parse(selector).map_err(|_| RequesterError::InvalidResponse)?;
     let hidden =
         Selector::parse("input[type=hidden][name]").map_err(|_| RequesterError::InvalidResponse)?;
-    let challenges = Selector::parse(".g-recaptcha, [data-sitekey], input[name*=otp], input[name*=captcha], iframe[src*=recaptcha]")
+    let challenges = Selector::parse(&format!("{CAPTCHA_FIELDS}, {unsupported_otp}"))
         .map_err(|_| RequesterError::InvalidResponse)?;
-    let mut matches = document
-        .select(&forms)
-        .filter(|form| form.value().attr("id") == Some(id));
+    let mut matches = document.select(&forms);
     let form = matches.next().ok_or(RequesterError::InvalidResponse)?;
     if matches.next().is_some() {
         return Err(RequesterError::InvalidResponse);
@@ -168,6 +175,13 @@ impl Page {
     }
 }
 
+#[derive(PartialEq, Eq)]
+enum SessionState {
+    SignedOut,
+    AuthenticatorPending,
+    Authenticated,
+}
+
 /// A single in-memory, same-origin requester session.
 ///
 /// This is not an authority API client. Passwords, cookies, CSRF values and
@@ -175,7 +189,7 @@ impl Page {
 pub struct RequesterClient {
     source: SyncClient,
     cookies: Arc<Jar>,
-    authenticated: bool,
+    state: SessionState,
     write_journal: Option<PathBuf>,
 }
 
@@ -286,7 +300,7 @@ impl RequesterClient {
         Ok(Self {
             source,
             cookies: Arc::new(Jar::default()),
-            authenticated: false,
+            state: SessionState::SignedOut,
             write_journal: None,
         })
     }
@@ -491,6 +505,11 @@ impl RequesterClient {
         }
     }
 
+    fn clear_session(&mut self) {
+        self.state = SessionState::SignedOut;
+        self.cookies = Arc::new(Jar::default());
+    }
+
     /// Request a confirmation email for a fictional or explicitly authorized account.
     /// Upstream intentionally returns the same response for existing accounts.
     pub async fn register(
@@ -501,7 +520,7 @@ impl RequesterClient {
         approved: bool,
     ) -> R<()> {
         self.authorize(approved)?;
-        if self.authenticated
+        if self.state != SessionState::SignedOut
             || name.trim().is_empty()
             || email.trim().is_empty()
             || password.is_empty()
@@ -549,8 +568,7 @@ impl RequesterClient {
     pub async fn confirm(&mut self, confirmation_url: &str, approved: bool) -> R<()> {
         self.authorize(approved)?;
         // A pre-existing session must not make an invalid link look successful.
-        self.authenticated = false;
-        self.cookies = Arc::new(Jar::default());
+        self.clear_session();
         let url = local_url(&self.source.base_url, confirmation_url)?;
         let token = url
             .path()
@@ -565,14 +583,14 @@ impl RequesterClient {
         if !page.status.is_redirection() || !self.session_is_authenticated().await? {
             return Err(RequesterError::Rejected);
         }
-        self.authenticated = true;
+        self.state = SessionState::Authenticated;
         Ok(())
     }
 
     /// Authenticate without persisting passwords or cookies to disk.
+    /// An authenticator challenge waits for one operator-supplied code in this session.
     pub async fn login(&mut self, email: &str, password: &str) -> R<()> {
-        self.authenticated = false;
-        self.cookies = Arc::new(Jar::default());
+        self.clear_session();
         if email.is_empty() || email.len() > 320 || password.is_empty() || password.len() > 1024 {
             return Err(RequesterError::Rejected);
         }
@@ -603,22 +621,92 @@ impl RequesterClient {
             parse_form(response.html()?, "signin_form")?;
             return Err(RequesterError::Rejected);
         }
-        if !response.status.is_redirection() || !self.session_is_authenticated().await? {
+        if !response.status.is_redirection() {
             return Err(RequesterError::Rejected);
         }
-        self.authenticated = true;
+        if let Some(location) = response.headers.get(header::LOCATION) {
+            let location = location
+                .to_str()
+                .map_err(|_| RequesterError::InvalidResponse)?;
+            let target = local_url(&self.source.base_url, location)?;
+            if target.path() == AUTHENTICATOR_PATH {
+                if target.query().is_some()
+                    || !matches!(response.status, StatusCode::FOUND | StatusCode::SEE_OTHER)
+                {
+                    return Err(RequesterError::InvalidResponse);
+                }
+                self.state = SessionState::AuthenticatorPending;
+                return Err(RequesterError::AuthenticatorRequired);
+            }
+        }
+        if !self.session_is_authenticated().await? {
+            return Err(RequesterError::Rejected);
+        }
+        self.state = SessionState::Authenticated;
         Ok(())
     }
 
-    /// End the remote session and discard local cookies.
+    /// Complete the pending sign-in with one manually supplied authenticator code.
+    /// The code is sent once and an incomplete exchange clears the local session.
+    pub async fn finish_login(&mut self, code: &str) -> R<()> {
+        if self.state != SessionState::AuthenticatorPending {
+            return Err(RequesterError::SessionRequired);
+        }
+        if code.len() != 6 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(RequesterError::Rejected);
+        }
+        self.state = SessionState::SignedOut;
+        let result = self.submit_authenticator_code(code).await;
+        if result.is_ok() {
+            self.state = SessionState::Authenticated;
+        } else {
+            self.clear_session();
+        }
+        result
+    }
+
+    async fn submit_authenticator_code(&self, code: &str) -> R<()> {
+        let page = self.get(AUTHENTICATOR_PATH).await?;
+        if page.status != StatusCode::OK {
+            return Err(RequesterError::Rejected);
+        }
+        let form = parse_selected_form(
+            page.html()?,
+            "form[method=post]:has(input[name=otp_code][autocomplete=one-time-code])",
+            "input[name*=otp]:not([name=otp_code])",
+        )?;
+        let action = local_url(&self.source.base_url, &form.action)?;
+        if action.path() != AUTHENTICATOR_PATH || action.query().is_some() {
+            return Err(RequesterError::InvalidResponse);
+        }
+        // The stock pending sign-in form can render this field empty.
+        let csrf = form
+            .hidden
+            .get("authenticity_token")
+            .ok_or(RequesterError::InvalidResponse)?;
+        let response = self
+            .post(
+                action.as_str(),
+                &[("authenticity_token", csrf), ("otp_code", code)],
+            )
+            .await?;
+        if !response.status.is_redirection() || !self.session_is_authenticated().await? {
+            return Err(RequesterError::Rejected);
+        }
+        Ok(())
+    }
+
+    /// End an authenticated session or cancel a pending sign-in.
     pub async fn logout(&mut self) -> R<()> {
-        if !self.authenticated {
+        if self.state == SessionState::AuthenticatorPending {
+            self.clear_session();
+            return Ok(());
+        }
+        if self.state != SessionState::Authenticated {
             return Err(RequesterError::SessionRequired);
         }
         let response = self.get("/profile/sign_out").await;
-        self.authenticated = false;
-        let old_cookies = std::mem::replace(&mut self.cookies, Arc::new(Jar::default()));
-        drop(old_cookies);
+        self.clear_session();
         let response = response?;
         if !response.status.is_redirection() {
             return Err(RequesterError::Rejected);
@@ -627,8 +715,11 @@ impl RequesterClient {
     }
 
     async fn require_session(&mut self) -> R<()> {
-        if !self.authenticated || !self.session_is_authenticated().await? {
-            self.authenticated = false;
+        if self.state != SessionState::Authenticated {
+            return Err(RequesterError::SessionRequired);
+        }
+        if !self.session_is_authenticated().await? {
+            self.clear_session();
             return Err(RequesterError::SessionRequired);
         }
         Ok(())
@@ -995,6 +1086,154 @@ mod tests {
         )
         .is_err());
         assert!(parse_form("<form id='wrong'></form>", "signup_form").is_err());
+    }
+
+    #[cfg(feature = "sdk-regression-fixture")]
+    fn authenticator_fixture(
+        challenge_location: &'static str,
+        challenge_action: &'static str,
+        permits_code: bool,
+    ) -> RequesterClient {
+        RequesterClient::new("https://source.invalid")
+            .unwrap()
+            .with_sdk_fixture_transport(move |request| async move {
+                let mut reply = http::Response::builder();
+                let cookie = request
+                    .headers()
+                    .get(header::COOKIE)
+                    .and_then(|value| value.to_str().ok());
+                let body = match (request.method().as_str(), request.url().path()) {
+                    ("GET", "/profile/sign_in") if cookie == Some("login=active") => {
+                        reply = reply.status(302).header("location", "/");
+                        String::new()
+                    }
+                    ("GET", "/profile/sign_in") => {
+                        r#"<form id="signin_form" action="/profile/sign_in">
+                            <input type="hidden" name="token" value="fictional">
+                           </form>"#
+                            .to_owned()
+                    }
+                    ("POST", "/profile/sign_in") => {
+                        assert!(cookie.is_none());
+                        reply = reply
+                            .status(302)
+                            .header("location", challenge_location)
+                            .header("set-cookie", "login=pending; Path=/; Secure");
+                        String::new()
+                    }
+                    ("GET", AUTHENTICATOR_PATH) => {
+                        assert_eq!(cookie, Some("login=pending"));
+                        format!(
+                            r#"<form method="post" action="{challenge_action}">
+                            <input type="hidden" name="authenticity_token" value="fictional">
+                            <input name="otp_code" autocomplete="one-time-code">
+                           </form>"#
+                        )
+                    }
+                    ("POST", AUTHENTICATOR_PATH) => {
+                        assert_eq!(cookie, Some("login=pending"));
+                        assert_eq!(
+                            request.body().and_then(reqwest::Body::as_bytes),
+                            Some(&b"authenticity_token=fictional&otp_code=042618"[..])
+                        );
+                        if permits_code {
+                            reply = reply
+                                .status(302)
+                                .header("location", "/")
+                                .header("set-cookie", "login=active; Path=/; Secure");
+                        }
+                        String::new()
+                    }
+                    ("GET", "/profile/sign_out") => {
+                        assert_eq!(cookie, Some("login=active"));
+                        reply = reply.status(302).header("location", "/");
+                        String::new()
+                    }
+                    _ => panic!("unexpected requester fixture exchange"),
+                };
+                Ok((reply.body(body).unwrap().into(), request.url().clone()))
+            })
+    }
+
+    #[cfg(feature = "sdk-regression-fixture")]
+    #[tokio::test]
+    async fn requester_sign_in_reports_an_authenticator_challenge() {
+        let mut client = authenticator_fixture(AUTHENTICATOR_PATH, AUTHENTICATOR_PATH, true);
+        assert_eq!(
+            client.finish_login("042618").await,
+            Err(RequesterError::SessionRequired)
+        );
+        assert_eq!(
+            client
+                .login("requester@example.invalid", "fictional-password")
+                .await,
+            Err(RequesterError::AuthenticatorRequired)
+        );
+        assert!(matches!(
+            client.read_thread("fictional-request").await,
+            Err(RequesterError::SessionRequired)
+        ));
+        assert_eq!(
+            client.finish_login("non-digit").await,
+            Err(RequesterError::Rejected)
+        );
+        assert_eq!(client.finish_login("042618").await, Ok(()));
+        assert_eq!(
+            client.finish_login("042618").await,
+            Err(RequesterError::SessionRequired)
+        );
+        assert_eq!(client.logout().await, Ok(()));
+    }
+
+    #[cfg(feature = "sdk-regression-fixture")]
+    #[tokio::test]
+    async fn requester_clears_invalid_cancelled_and_rejected_authenticator_attempts() {
+        let mut client = authenticator_fixture(
+            "https://elsewhere.invalid/profile/sign_in/two_factor",
+            AUTHENTICATOR_PATH,
+            false,
+        );
+        assert_eq!(
+            client
+                .login("requester@example.invalid", "fictional-password")
+                .await,
+            Err(RequesterError::InvalidResponse)
+        );
+        assert_eq!(
+            client.finish_login("042618").await,
+            Err(RequesterError::SessionRequired)
+        );
+
+        for (action, error) in [
+            ("/profile/sign_in", RequesterError::InvalidResponse),
+            (AUTHENTICATOR_PATH, RequesterError::Rejected),
+        ] {
+            let mut client = authenticator_fixture(AUTHENTICATOR_PATH, action, false);
+            assert_eq!(
+                client
+                    .login("requester@example.invalid", "fictional-password")
+                    .await,
+                Err(RequesterError::AuthenticatorRequired)
+            );
+            assert_eq!(client.finish_login("042618").await, Err(error));
+            assert_eq!(
+                client.finish_login("042618").await,
+                Err(RequesterError::SessionRequired)
+            );
+        }
+
+        let mut client = authenticator_fixture(AUTHENTICATOR_PATH, AUTHENTICATOR_PATH, false);
+        assert_eq!(
+            client
+                .login("requester@example.invalid", "fictional-password")
+                .await,
+            Err(RequesterError::AuthenticatorRequired)
+        );
+        assert_eq!(client.logout().await, Ok(()));
+        assert_eq!(
+            client.finish_login("042618").await,
+            Err(RequesterError::SessionRequired)
+        );
     }
 
     #[test]

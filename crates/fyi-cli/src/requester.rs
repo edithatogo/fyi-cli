@@ -4,7 +4,7 @@ use fyi_core::acquisition_receipts::write_evidence_bytes_atomic;
 use fyi_core::provenance::sha256_hex;
 use fyi_core::sync::{
     PreparedRequesterFollowup, PreparedRequesterRequest, RequesterAttachment, RequesterClient,
-    RequesterDelivery,
+    RequesterDelivery, RequesterError,
 };
 use serde_json::{json, Value};
 use std::io::{BufRead, IsTerminal, Read, Write};
@@ -71,8 +71,21 @@ impl Session {
             "login" => {
                 self.pending = None;
                 self.attachments.clear();
-                self.client
+                match self
+                    .client
                     .login(text(message, "email")?, text(message, "password")?)
+                    .await
+                {
+                    Ok(()) => Ok(json!({"status":"authenticated"})),
+                    Err(RequesterError::AuthenticatorRequired) => {
+                        Ok(json!({"status":"authenticator_required"}))
+                    }
+                    Err(error) => Err(error.to_string()),
+                }
+            }
+            "finish_login" => {
+                self.client
+                    .finish_login(text(message, "code")?)
                     .await
                     .map_err(|e| e.to_string())?;
                 Ok(json!({"status":"authenticated"}))
