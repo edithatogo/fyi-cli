@@ -17,3 +17,20 @@ Example:
 ```text
 fyi export-process-events --derived-dir data/raw/requests --output outputs/process-events.ndjson --attachments-output outputs/attachment-metadata.ndjson --checkpoint data/_state/process-events.json --captured-at 2026-01-01T00:00:00Z
 ```
+
+## Continue a legacy Python export
+
+Use the derived snapshot that matches the saved legacy checkpoint and event
+log. Supply `--legacy-checkpoint` and `--legacy-events` with the normal
+`export-process-events` arguments. Choose fresh paths for `--checkpoint`,
+`--output` and any attachment output.
+
+Rust verifies every active checkpoint entry against a saved upsert and the
+current event before publication. A successful import emits an empty delta and
+preserves the legacy event IDs and revisions. The new checkpoint records the
+identity scheme for subsequent runs. Resume with the new `--checkpoint`
+alone. Keep the original legacy snapshot, event log and checkpoint for rollback.
+
+In this mode a verified attachment sidecar needs its original source URL to
+derive the legacy attachment ID. The exported sidecar locator remains private,
+and the attachment's verified WARC record ID is retained.
