@@ -10,6 +10,8 @@ import sys
 from datetime import date
 from pathlib import Path
 
+import yaml
+
 GUARD = Path(__file__).resolve().parents[1] / "scripts" / "verify_security_exceptions.py"
 
 LEGACY = "RUSTSEC-2026-0459"
@@ -109,14 +111,20 @@ def test_audit_ignore_must_be_in_deny_baseline(tmp_path: Path) -> None:
 
 def test_protected_ci_and_precommit_both_run_guard() -> None:
     root = Path(__file__).resolve().parents[1]
-    ci = (root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert "Security Audit" in ci
-    assert "scripts/verify_security_exceptions.py --require-python 3.15.1" in ci
-    assert 'python-version: "3.15.1"' in ci
+    version = (root / ".python-version").read_text(encoding="utf-8").strip()
+    guard = f"python scripts/verify_security_exceptions.py --require-python {version}"
 
-    hook = (root / ".pre-commit-config.yaml").read_text(encoding="utf-8")
-    assert "security-exception-guard" in hook
-    assert "scripts/verify_security_exceptions.py --require-python 3.15.1" in hook
+    ci = yaml.safe_load((root / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    audit = ci["jobs"]["audit"]
+    assert audit["name"] == "Security Audit"
+    setup = next(step for step in audit["steps"] if step.get("uses", "").startswith("actions/setup-python@"))
+    assert setup["with"]["python-version"] == version
+    assert any(step.get("run") == guard for step in audit["steps"])
+
+    pre_commit = yaml.safe_load((root / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+    hooks = next(repo["hooks"] for repo in pre_commit["repos"] if repo["repo"] == "local")
+    hook = next(hook for hook in hooks if hook["id"] == "security-exception-guard")
+    assert hook["entry"] == f"uv run --offline --no-sync --python {version} {guard}"
 
 
 def test_advisory_alias_and_equals_style_cannot_bypass_policy(tmp_path: Path) -> None:

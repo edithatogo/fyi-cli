@@ -1,8 +1,9 @@
 //! A single public request acquisition with complete response evidence.
 
 use super::{
-    preflight_sync_pull_evidence, AlaveteliRequest, DbPool, FetchedRequestEvidence,
-    SourceHttpError, SyncClient, SyncPullEvidencePaths,
+    preflight_sync_pull_evidence, AlaveteliRequest, CacheStatus, DbPool, FetchedRequestEvidence,
+    ReadLimits, ReadProvenance, SourceFailureKind, SourceHttpError, SourceRead, SourceReadError,
+    SyncClient, SyncPullEvidencePaths,
 };
 use crate::acquisition_receipts::{
     canonical_json_bytes, verify_receipt, verify_receipt_raw_bytes, verify_receipt_result_bytes,
@@ -31,6 +32,11 @@ struct RequestObservation {
     raw: Vec<u8>,
     result: Vec<u8>,
     receipt: Value,
+    url: Url,
+    status: u16,
+    headers: Vec<(String, Vec<u8>)>,
+    version: reqwest::Version,
+    retrieved_at: String,
 }
 
 pub(super) fn capture_http(identity: &crate::agent_runtime::ClientIdentity) -> Result<Client> {
@@ -57,6 +63,18 @@ impl RequestEvidenceClient {
         Ok(Self {
             client: SyncClient::with_http_client_and_identity(base_url, http, identity)?,
         })
+    }
+
+    /// Install the explicitly built test fixture transport for a CLI harness.
+    #[cfg(feature = "sdk-regression-fixture")]
+    #[doc(hidden)]
+    pub fn with_sdk_fixture_transport<F, Fut>(mut self, transport: F) -> Self
+    where
+        F: Fn(reqwest::Request) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<(reqwest::Response, Url)>> + Send + 'static,
+    {
+        self.client = self.client.with_sdk_fixture_transport(transport);
+        self
     }
 
     /// Reuse the caller's source policy and limiter with a fresh evidence transport.
@@ -99,6 +117,19 @@ impl RequestEvidenceClient {
         .await
     }
 
+    /// Fetch a public request and archive its observed response with its receipt.
+    pub async fn fetch_with_archive(
+        &self,
+        request_id: i64,
+        paths: &SyncPullEvidencePaths<'_>,
+        archive: &crate::source_archive::SourceArchivePaths<'_>,
+    ) -> Result<AlaveteliRequest> {
+        self.fetch_profile_using_archive(request_id, None, paths, Some(archive), |request| {
+            self.client.execute_guarded_request(request)
+        })
+        .await
+    }
+
     /// Fetch a pinned upstream authority request and publish private evidence.
     ///
     /// The authority key is used only for the exchange. The raw response can
@@ -112,6 +143,24 @@ impl RequestEvidenceClient {
         self.fetch_authority_using(request_id, authority_key, paths, |request| {
             self.client.execute_guarded_request(request)
         })
+        .await
+    }
+
+    /// Fetch and privately archive a pinned upstream authority response.
+    pub async fn fetch_upstream_authority_request_with_archive(
+        &self,
+        request_id: i64,
+        authority_key: &str,
+        paths: &SyncPullEvidencePaths<'_>,
+        archive: &crate::source_archive::SourceArchivePaths<'_>,
+    ) -> Result<AlaveteliRequest> {
+        self.fetch_profile_using_archive(
+            request_id,
+            Some(authority_key),
+            paths,
+            Some(archive),
+            |request| self.client.execute_guarded_request(request),
+        )
         .await
     }
 
@@ -155,6 +204,22 @@ impl RequestEvidenceClient {
         F: FnOnce(reqwest::Request) -> Fut,
         Fut: Future<Output = Result<(reqwest::Response, Url)>>,
     {
+        self.fetch_profile_using_archive(request_id, authority_key, paths, None, execute)
+            .await
+    }
+
+    async fn fetch_profile_using_archive<F, Fut>(
+        &self,
+        request_id: i64,
+        authority_key: Option<&str>,
+        paths: &SyncPullEvidencePaths<'_>,
+        archive: Option<&crate::source_archive::SourceArchivePaths<'_>>,
+        execute: F,
+    ) -> Result<AlaveteliRequest>
+    where
+        F: FnOnce(reqwest::Request) -> Fut,
+        Fut: Future<Output = Result<(reqwest::Response, Url)>>,
+    {
         ensure!(request_id > 0, "request ID must be positive");
         if let Some(key) = authority_key {
             super::read_contract::upstream_authority_request_url(
@@ -164,9 +229,38 @@ impl RequestEvidenceClient {
             )?;
         }
         preflight_sync_pull_evidence(paths, None)?;
+        if let Some(archive) = archive {
+            crate::source_archive::preflight_source_archive(
+                archive,
+                &[paths.raw, paths.result, paths.receipt],
+            )?;
+        }
         let observed = self
-            .observe_profile_using(request_id, authority_key, execute)
+            .observe_profile_using(request_id, authority_key, MAX_RESPONSE_BYTES, execute)
             .await?;
+        if let (Some(key), Some(_)) = (authority_key, archive) {
+            let url = super::read_contract::upstream_authority_request_url(
+                &self.client.base_url,
+                request_id,
+                key,
+            )?;
+            let encoded_key = url
+                .query()
+                .and_then(|query| query.strip_prefix("k="))
+                .unwrap_or("");
+            let contains = |value: &[u8], needle: &[u8]| {
+                !needle.is_empty()
+                    && value
+                        .windows(needle.len())
+                        .any(|part| part.eq_ignore_ascii_case(needle))
+            };
+            ensure!(
+                observed.headers.iter().all(|(_, value)| {
+                    !contains(value, key.as_bytes()) && !contains(value, encoded_key.as_bytes())
+                }),
+                "source response headers contain authority key material; no evidence was published"
+            );
+        }
         // A source wait must not let a replaced parent redirect evidence into
         // another directory. These checks and no-clobber publication assume
         // trusted operator directories; they are not directory-handle race protection.
@@ -177,6 +271,23 @@ impl RequestEvidenceClient {
         write_evidence_bytes_atomic(paths.result, &observed.result)
             .context("request result could not be saved; no receipt was published")?;
         write_receipt_atomic(paths.receipt, &observed.receipt)?;
+        if let Some(archive) = archive {
+            let captured_at = crate::time_util::parse_strict_rfc3339_utc(&observed.retrieved_at)
+                .map_err(|error| anyhow!("invalid observed capture time: {error}"))?;
+            crate::source_archive::write_source_archive(
+                &observed.receipt,
+                &crate::archive_format::HttpResource {
+                    kind: "source-response",
+                    url: &observed.url,
+                    status: observed.status,
+                    headers: &observed.headers,
+                    payload: &observed.raw,
+                    captured_at,
+                    http_version: observed.version,
+                },
+                archive,
+            )?;
+        }
         observed.outcome
     }
 
@@ -198,18 +309,61 @@ impl RequestEvidenceClient {
         })
     }
 
+    /// Return a fresh bounded request and its verified receipt through an
+    /// existing read client's policy, pacing and transport configuration.
+    pub async fn read_with_receipt(
+        source: &SyncClient,
+        request_id: i64,
+        authority_key: Option<&str>,
+        limits: &ReadLimits,
+    ) -> Result<(SourceRead<AlaveteliRequest>, Value)> {
+        if limits.max_bytes == 0 || limits.max_duration.is_zero() {
+            return Err(SourceReadError::new(SourceFailureKind::Validation).into());
+        }
+        let evidence = Self::from_sync_client(source)?;
+        let budget = source.middleware.lock().await.guardrails.snapshot();
+        let remaining =
+            Duration::from_millis(budget.max_runtime_ms.saturating_sub(budget.elapsed_ms));
+        if remaining.is_zero() {
+            return Err(SourceReadError::new(SourceFailureKind::Guardrail).into());
+        }
+        let observed = tokio::time::timeout(
+            limits.max_duration.min(remaining),
+            evidence.observe_profile_using(
+                request_id,
+                authority_key,
+                limits.max_bytes.min(MAX_RESPONSE_BYTES),
+                |request| evidence.client.execute_guarded_request(request),
+            ),
+        )
+        .await
+        .map_err(|_| SourceReadError::new(SourceFailureKind::Timeout))??;
+        let read = SourceRead {
+            value: observed.outcome?,
+            provenance: ReadProvenance {
+                retrieved_at: observed.retrieved_at,
+                cache_status: CacheStatus::Miss,
+                source_status: observed.status,
+                response_bytes: observed.raw.len() as u64,
+            },
+        };
+        Ok((read, observed.receipt))
+    }
+
     async fn observe_using<F, Fut>(&self, request_id: i64, execute: F) -> Result<RequestObservation>
     where
         F: FnOnce(reqwest::Request) -> Fut,
         Fut: Future<Output = Result<(reqwest::Response, Url)>>,
     {
-        self.observe_profile_using(request_id, None, execute).await
+        self.observe_profile_using(request_id, None, MAX_RESPONSE_BYTES, execute)
+            .await
     }
 
     async fn observe_profile_using<F, Fut>(
         &self,
         request_id: i64,
         authority_key: Option<&str>,
+        max_response_bytes: u64,
         execute: F,
     ) -> Result<RequestObservation>
     where
@@ -242,13 +396,14 @@ impl RequestEvidenceClient {
                     .http
                     .get(url.clone())
                     .header(header::ACCEPT_ENCODING, "identity"),
-                Some(MAX_RESPONSE_BYTES),
+                Some(max_response_bytes),
                 false,
                 "request_evidence",
                 execute,
             )
             .await
-            .map_err(|_| anyhow!("request source exchange incomplete; no receipt was published"))?;
+            .map_err(super::read_contract::safe_source_error)
+            .context("request source exchange incomplete; no receipt was published")?;
         ensure!(
             response.final_url == url,
             "request response URL differs from its request; no receipt was published"
@@ -272,7 +427,7 @@ impl RequestEvidenceClient {
         }
         let status = response.source_status;
         let outcome = (|| -> Result<AlaveteliRequest> {
-            if !status.is_success() {
+            if status != reqwest::StatusCode::OK {
                 return Err(SourceHttpError::new(status.as_u16()).into());
             }
             for value in response.headers.get_all(header::CONTENT_ENCODING) {
@@ -290,12 +445,11 @@ impl RequestEvidenceClient {
                 super::read_contract::parse_upstream_authority_request(&response.body, request_id)?
             } else {
                 serde_json::from_slice(&response.body)
-                    .map_err(|_| anyhow!("invalid public request JSON"))?
+                    .map_err(|_| SourceReadError::new(SourceFailureKind::MalformedPayload))?
             };
-            ensure!(
-                request.id == request_id,
-                "upstream request identifier does not match requested ID"
-            );
+            if request.id != request_id {
+                return Err(SourceReadError::new(SourceFailureKind::MalformedPayload).into());
+            }
             Ok(request)
         })();
         let projection = match &outcome {
@@ -310,6 +464,13 @@ impl RequestEvidenceClient {
             safe_url.set_query(Some("REDACTED"));
         }
         safe_url.set_fragment(None);
+        let headers = response
+            .headers
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.as_bytes().to_vec()))
+            .collect();
+        let version = response.version;
+        let retrieved_at = response.retrieved_at;
         let raw = response.body;
         let limiter = self.client.shared_pacing.as_ref();
         let adapter_id = if authority_key.is_some() {
@@ -321,7 +482,7 @@ impl RequestEvidenceClient {
             "schema": "urn:fyi-cli:acquisition-receipt", "schema_version": "1.0.0",
             "command": "fetch-request", "adapter": {"id": adapter_id, "version": env!("CARGO_PKG_VERSION")},
             "source": {"url": safe_url.as_str()},
-            "request_bounds": {"request_id": request_id, "max_response_bytes": MAX_RESPONSE_BYTES, "redirects": 0, "retries": 0},
+            "request_bounds": {"request_id": request_id, "max_response_bytes": max_response_bytes, "redirects": 0, "retries": 0},
             "started_at": started, "completed_at": crate::time_util::now_rfc3339_millis_z(),
             "status": if outcome.is_ok() { "succeeded" } else { "failed" },
             "responses": [{"url": safe_url.as_str(), "status": status.as_u16(), "bytes": raw.len(), "sha256": sha256_hex(&raw), "attempts": 1, "retry_delays_seconds": []}],
@@ -342,6 +503,11 @@ impl RequestEvidenceClient {
             raw,
             result,
             receipt,
+            url: safe_url,
+            status: status.as_u16(),
+            headers,
+            version,
+            retrieved_at,
         })
     }
 }
@@ -448,6 +614,106 @@ mod tests {
             fs::read(&harness.result).unwrap(),
             canonical_json_bytes(&serde_json::to_value(request).unwrap()).unwrap()
         );
+    }
+
+    #[tokio::test]
+    async fn request_archive_binds_success_and_redirect_responses_to_saved_receipts() {
+        for (status, body) in [(200, VALID), (302, b"fictional redirect".as_slice())] {
+            let harness = Harness::new();
+            let wacz = harness._temp.path().join("capture.wacz");
+            let link = harness._temp.path().join("link.json");
+            let archive = crate::source_archive::SourceArchivePaths {
+                wacz: &wacz,
+                link: &link,
+            };
+            let result = client()
+                .await
+                .fetch_profile_using_archive(
+                    42,
+                    None,
+                    &harness.paths(),
+                    Some(&archive),
+                    |request| async move { response(request, status, body, Some("identity")) },
+                )
+                .await;
+            assert_eq!(result.is_ok(), status == 200);
+            assert_eq!(fs::read(&harness.raw).unwrap(), body);
+            let receipt = harness.verified_receipt();
+            crate::source_archive::verify_source_archive(&receipt, &wacz, &link).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                assert_eq!(
+                    fs::metadata(&wacz).unwrap().permissions().mode() & 0o777,
+                    0o600
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn request_archive_rejects_existing_output_before_source_contact() {
+        let harness = Harness::new();
+        let wacz = harness._temp.path().join("capture.wacz");
+        let link = harness._temp.path().join("link.json");
+        fs::write(&wacz, b"existing").unwrap();
+        let calls = AtomicUsize::new(0);
+        let result = client()
+            .await
+            .fetch_profile_using_archive(
+                42,
+                None,
+                &harness.paths(),
+                Some(&crate::source_archive::SourceArchivePaths {
+                    wacz: &wacz,
+                    link: &link,
+                }),
+                |request| {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    async move { response(request, 200, VALID, Some("identity")) }
+                },
+            )
+            .await;
+        assert!(result.is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(fs::read(wacz).unwrap(), b"existing");
+        harness.assert_absent();
+    }
+
+    #[tokio::test]
+    async fn authority_archive_rejects_a_key_echoed_in_response_headers() {
+        let key = "test+key";
+        for echoed in [key, "test%2Bkey"] {
+            let harness = Harness::new();
+            let wacz = harness._temp.path().join("capture.wacz");
+            let link = harness._temp.path().join("link.json");
+            let archive = crate::source_archive::SourceArchivePaths {
+                wacz: &wacz,
+                link: &link,
+            };
+            let result = client()
+                .await
+                .fetch_profile_using_archive(
+                    42,
+                    Some(key),
+                    &harness.paths(),
+                    Some(&archive),
+                    |request| async move {
+                        let url = request.url().clone();
+                        let reply = http::Response::builder()
+                            .status(200)
+                            .header("etag", echoed)
+                            .body(reqwest::Body::from(
+                                br#"{"id":42,"title":"Synthetic","request_text":"body"}"#.to_vec(),
+                            ))?;
+                        Ok((reply.into(), url))
+                    },
+                )
+                .await;
+            assert!(result.is_err());
+            harness.assert_absent();
+            assert!(!wacz.exists() && !link.exists());
+        }
     }
 
     #[tokio::test]
@@ -558,6 +824,21 @@ mod tests {
             assert_eq!(receipt["responses"][0]["status"], status);
             assert_eq!(receipt["failure"]["type"], "RequestFetchFailed");
         }
+    }
+
+    #[tokio::test]
+    async fn partial_success_status_does_not_claim_a_complete_request() {
+        let harness = Harness::new();
+        assert!(client()
+            .await
+            .fetch_using(42, &harness.paths(), |request| async move {
+                response(request, 206, VALID, None)
+            })
+            .await
+            .is_err());
+        let receipt = harness.verified_receipt();
+        assert_eq!(receipt["status"], "failed");
+        assert_eq!(receipt["responses"][0]["status"], 206);
     }
 
     #[tokio::test]

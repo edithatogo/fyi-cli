@@ -1,5 +1,50 @@
 Generated handovers can be written here.
 
+## Local handoff — write safety, 2026-11-23
+
+- This lane completed the local Rust MCP attachment and stock state safeguards
+  at `b9d3637`, with offline tests and related Conductor evidence. Its private
+  assignment is in the ignored coordination file. Native scope: none; no live
+  source write or archive cutover is authorized. Stock state updates remain
+  blocked until a server-enforced conditional operation is qualified.
+
+## Local handoff — requester workflows, 2026-11-22
+
+- The requester lane completed the local Rust client, CLI session, isolated
+  pinned-application tests and related Conductor evidence on its qualification
+  branch at `5dde40f`. Its private assignment is in the ignored coordination
+  file. Native scope: none; only fictional accounts and intercepted mail were
+  used. The track remains open and archive cutover remains disabled.
+
+## Local handoff — isolated CLI read and receipt, 2026-11-22
+
+- The source-adapter lane owns the existing isolated qualification worktree,
+  test-only CLI source transport, fictional pinned-app read, receipt verification
+  and related Conductor evidence. Its private assignment is retained in the
+  ignored coordination file. Native scope: none; archive cutover stays disabled.
+- Checkpoint `910e9c3` verifies one fictional authority read against the pinned
+  Rack application, including the saved raw/result/receipt digests and tamper
+  rejection. MCP continues to return provenance, not an acquisition receipt.
+- Next: requester account/session and authenticated submission coverage, then
+  the existing source and archive cutover gates. The test-only pipe transport
+  does not qualify deployed HTTP/TLS behavior.
+
+## Local handoff — stock MCP upstream qualification, 2026-11-22
+
+- The stock qualification lane owns the isolated
+  `codex/alaveteli-sdk-upstream-qualification` worktree, SDK/source test
+  transport, fictional upstream fixture and related Conductor evidence. Its
+  private chat and checkout assignment is retained in the ignored coordination
+  file.
+- Native scope: none. The SDK and pinned Rails authority-import application
+  passed the isolated fictional-data scenario at `9d23760`; its separate mail
+  probe was intercepted and no import mail was delivered. The runtime and
+  result are recorded in the Alaveteli coverage track.
+- Next: use the isolated setup for requester signup, confirmation, login,
+  logout and authenticated request/follow-up coverage; separately verify the
+  CLI receipt handoff and archive cutover gates. No live source or cutover is
+  authorized. State preflight remains non-atomic.
+
 ## Local handoff — Alaveteli MCP stock profile, 2026-11-22
 
 - The source-adapter integration lane owns branch

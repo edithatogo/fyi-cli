@@ -94,12 +94,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # This additional cross-platform client cell complements the unchanged
-      # required Python 3.15.2 Linux suite. Python 3.12 has portable locked wheels.
       - name: Set up the compatibility client runtime
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: "3.12 || 3.15"
+          python-version: "3.15.2"
 
       - name: Resolve declared compiler and locked client roots
         id: configuration
@@ -198,7 +196,7 @@ jobs:
       - name: Set up the harness runtime
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: "3.12 || 3.15"
+          python-version: "3.15.2"
 
       - name: Cache isolated mutation dependencies and build artifacts
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5

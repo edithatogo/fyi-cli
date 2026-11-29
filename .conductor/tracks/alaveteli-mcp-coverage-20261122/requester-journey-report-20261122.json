@@ -1,0 +1,18 @@
+{
+  "attachment_sha256": "1d55659a3bf20b4501ab3d1ec245bd36b93cbd54221c22e273dca6512598a9a5",
+  "authority_mail_count": 2,
+  "authority_response": true,
+  "confirmation": true,
+  "csrf_enabled": true,
+  "csrf_tamper_rejected": true,
+  "delivery_failures_unconfirmed": true,
+  "duplicate_prevention": true,
+  "followup": true,
+  "invalid_sessions": true,
+  "login": true,
+  "logout": true,
+  "registration": true,
+  "request": true,
+  "upstream_confirmation_replay": "not revoked by pinned upstream",
+  "wrong_owner_rejected": true
+}

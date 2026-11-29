@@ -28,8 +28,9 @@ archive cutover gates below.
   without network access. Checkpoint: `841ec7a`. The stock SDK path, pinned
   upstream application and deployment acceptance remain open in the linked
   coverage track; this does not enable archive cutover.
-- [ ] Verify a successful CLI-to-isolated-source exchange; qualify the remaining
-  profile operations and isolated account journeys.
+- [x] Verify a successful CLI authority read and raw/result/receipt digests
+  against the isolated pinned source over pipes. `910e9c3`; [evidence](../alaveteli-mcp-coverage-20261122/cli-authority-read-evidence-20261122.md).
+- [ ] Qualify the remaining profile operations and isolated account journeys.
 - [ ] Complete hosted-source, downstream parity and cutover gates separately.
 
 ## Acquisition evidence integrity — 2026-11-17 (#310)
@@ -172,8 +173,35 @@ Both runs used the same fixture with network access denied.
 
 `archive_cutover_allowed=false`. The following gates remain open.
 
+- [x] Retain source evidence as ordinary checksummed archive-package files,
+  then independently verify the packaged receipt-to-WACZ linkage offline.
+  Preserve the existing package contract when no evidence files are supplied.
+  Local source checkpoint `f519f83`; local archive checkpoint `3aa848b`.
+- [x] Compare old and new package builders on the same offline input and verify
+  that the old reader accepts a new evidence-bearing revision while the prior
+  revision remains unchanged. This is package compatibility, not a source
+  cutover or NZ shadow rollback rehearsal. [Evidence](archive-acceptance-20261123.md)
+- [x] Add a bounded public request-page and attachment read that emits a raw
+  response, result, receipt and linked WACZ; verify same-origin restrictions,
+  denied redirects and binary fidelity offline. Composite capture stays open.
+  Local source checkpoint `ff7a93b`; archive test checkpoint `a0d4fc0`.
+  [Fictional attachment handoff](archive-acceptance-20261123.md#individual-page-and-attachment-follow-up)
+- [x] Compare one fictional legacy capture with the Rust JSON, page and
+  attachment observations byte for byte; package and independently verify all
+  three evidence sets, then repeat the legacy capture without changing its
+  original files. Source checkpoint `8b7b659`; archive test checkpoint
+  `1bf6203`. This is a bounded source-resource comparison and offline fallback,
+  not full downstream parity or source-switch rollback.
+- [x] Capture one canonical public authority feed and verify its raw bytes,
+  result, receipt and WACZ linkage offline. Checkpoint `deaec30`. The CLI rejected
+  an unsafe feed query before creating a database or evidence files.
+  [Resource contract](../../../docs/rust-source-resource-evidence.md)
+- [x] Capture and verify every observed response in a bounded watched-feed sync
+  pull. Checkpoint `ba00bc9`. Focused tests verified response order, tamper
+  rejection, origin preflight and an incomplete feed with no applied records.
+  [Sync receipt contract](../../../docs/rust-sync-pull-receipt.md#watched-feed-pulls)
 - [ ] Complete #310 receipt coverage for all active source commands, including
-  feed and push paths and retained legacy entrypoints. Verify production
+  push and retained legacy entrypoints. Verify batch WACZ and production
   response, redirect and attachment evidence through WARC/WACZ capture and
   downstream retention.
 - [ ] Qualify and pin a deployable Rust `fyi-cli` release in `fyi-archive`.
@@ -186,8 +214,14 @@ Both runs used the same fixture with network access denied.
   deletions before broadening the shadow. [Case 701 differences](offline-archive-seed-20261127.md#offline-shadow-comparison)
   - [x] Migrate the case 701 legacy event checkpoint with independently saved
     event rows. Preserve event IDs and revisions, require matching source data,
-    and retain the untouched legacy checkpoint for rollback. Checkpoint `2689dd8`.
+     and retain the untouched legacy checkpoint for rollback. PR #521 merged as
+     `0f8bd7f`. The private sidecar URL preserves the legacy attachment ID and
+     leaves ordinary Rust export IDs stable.
     [Migration evidence](offline-archive-seed-20261127.md#legacy-checkpoint-migration)
+  - [x] Verify that the archive importer retains the private attachment URL
+     and reports retained storage and response bytes separately. The local FYI
+     Archive checkpoint `ec399ec` passed the complete case 701 migration and
+     resume. Archive CI and runtime acceptance remain open.
 - [ ] Record authorized, bounded hosted smoke for live Alaveteli discovery
   and capture and one Internet Archive CDX/replay record.
 - [ ] Verify NZ shadow parity for queues, captures, events, attachments,

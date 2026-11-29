@@ -75,15 +75,15 @@ fn sync_without_receipt_reaches_existing_validation() {
 }
 
 #[test]
-fn receipt_pull_rejects_feed_and_database_alias_before_database_io() {
+fn receipt_pull_rejects_foreign_feed_and_database_alias_before_database_io() {
     let workspace = Workspace::new();
     let db = workspace.0.join("sync.db");
     let raw = workspace.0.join("response.raw");
     let receipt = workspace.0.join("receipt.json");
     let result = workspace.0.join("result.json");
-    let invoke = |raw_path: &std::path::Path, extra: &[&str]| {
+    let invoke = |base: &str, raw_path: &std::path::Path, extra: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_fyi-cli"))
-            .args(["sync", "pull", "--base-url", "not a URL", "--db"])
+            .args(["sync", "pull", "--base-url", base, "--db"])
             .arg(&db)
             .arg("--receipt")
             .arg(&receipt)
@@ -95,18 +95,47 @@ fn receipt_pull_rejects_feed_and_database_alias_before_database_io() {
             .output()
             .unwrap()
     };
-    let feed = invoke(&raw, &["--feed-url", "https://example.invalid/feed"]);
+    let feed = invoke(
+        "https://source.invalid",
+        &raw,
+        &["--feed-url", "https://elsewhere.invalid/feed"],
+    );
     assert!(!feed.status.success());
-    assert!(String::from_utf8_lossy(&feed.stderr).contains("feed receipt transport evidence"));
-    let alias = invoke(&db, &[]);
+    assert!(String::from_utf8_lossy(&feed.stderr).contains("configured source origin"));
+    let alias = invoke("not a URL", &db, &[]);
     assert!(!alias.status.success());
     assert!(String::from_utf8_lossy(&alias.stderr).contains("paths must be distinct"));
-    let invalid_source = invoke(&raw, &[]);
+    let invalid_source = invoke("not a URL", &raw, &[]);
     assert!(!invalid_source.status.success());
     assert!(!db.exists());
     assert!(!raw.exists());
     assert!(!result.exists());
     assert!(!receipt.exists());
+}
+
+#[test]
+fn archive_pull_rejects_a_database_sidecar_before_database_io() {
+    let workspace = Workspace::new();
+    let db = workspace.0.join("sync.db");
+    let output = Command::new(env!("CARGO_BIN_EXE_fyi-cli"))
+        .args(["sync", "pull", "--base-url", "not a URL", "--db"])
+        .arg(&db)
+        .arg("--receipt")
+        .arg(workspace.0.join("receipt.json"))
+        .arg("--raw-file")
+        .arg(workspace.0.join("response.raw"))
+        .arg("--result-file")
+        .arg(workspace.0.join("result.json"))
+        .arg("--wacz")
+        .arg(workspace.0.join("capture.wacz"))
+        .arg("--archive-link")
+        .arg(workspace.0.join("sync.db-wal"))
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("archive paths overlap"));
+    assert!(!db.exists());
+    assert!(!workspace.0.join("capture.wacz").exists());
 }
 
 #[test]

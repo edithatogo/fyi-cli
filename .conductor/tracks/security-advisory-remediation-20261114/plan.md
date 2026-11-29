@@ -37,6 +37,21 @@ eighth covers transitive `humantime`. All eight expire on 14 December 2026.
 The active exceptions still require remediation or verified non-applicability
 and a fresh unsuppressed audit. [Exception policy](../../../security/advisory-exceptions.json) · [PR #497](https://github.com/edithatogo/fyi-cli/pull/497)
 
+### 29 November audit and compatibility checks
+
+An unsuppressed audit of `master` at `0f8bd7f` used RustSec database commit
+`3eebb903ba6c43f60c57dc0e15fa61eef06231d1`. It still matched all eight temporary
+exceptions. The GitHub Dependabot API returned zero open alerts for this repository.
+The requester integration introduced `cookie 0.18.2`; the lockfile moves it to
+the patched `0.18.3` and the refreshed audit no longer reports RUSTSEC-2026-0594.
+
+The SQLite resolution trial upgraded SQLx to `0.9.1` and rusqlite to `0.40.0`.
+Tor directory manager `0.48.0` requires rusqlite below `0.41.0`. The permitted
+rusqlite version requires `libsqlite3-sys ^0.38.0` and rejected the patched
+`0.39.0`. The Linux credential chain still uses `zbus 5.19.0` via the published
+`zbus-secret-service-keyring-store 1.0.1`. These upstream constraints remain
+open and the exception policy and expiry dates are unchanged.
+
 ## Phase 2: patch exploitable advisories first
 - [ ] RUSTSEC-2026-0459: trace libsqlite3-sys through sqlx/rusqlite/arti
   using `cargo tree -i`; test fixed supported versions and database/WAL

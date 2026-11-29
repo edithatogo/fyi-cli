@@ -2149,6 +2149,10 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "include_receipt": {
+            "description": "Perform a fresh bounded read and return a verified acquisition receipt.",
+            "type": "boolean"
+          },
           "instance_id": {
             "maxLength": 64,
             "minLength": 1,
@@ -2172,6 +2176,10 @@
           {
             "additionalProperties": false,
             "properties": {
+              "acquisition_receipt": {
+                "description": "Verified acquisition-receipt v1 for the complete fresh response.",
+                "type": "object"
+              },
               "instance_id": {
                 "type": "string"
               },
@@ -3404,6 +3412,30 @@
           {
             "additionalProperties": false,
             "properties": {
+              "attachment_digests": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "bytes": {
+                      "maximum": 52428800,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "sha256": {
+                      "maxLength": 64,
+                      "minLength": 64,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "bytes",
+                    "sha256"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
               "confirmation_token": {
                 "maxLength": 32,
                 "minLength": 32,

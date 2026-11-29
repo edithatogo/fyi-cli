@@ -24,11 +24,11 @@ changing the JSON policy alone cannot grant a new exception.
 Run:
 
 ```bash
-python3.15 scripts/verify_security_exceptions.py --require-python 3.15.1
+uv run --offline --no-sync --python 3.15.2 python scripts/verify_security_exceptions.py --require-python 3.15.2
 ```
 
 The required **Security Audit** job executes the same guard on Python
-3.15.1 before `cargo audit` and `cargo deny`. This protects the current
+3.15.2 before `cargo audit` and `cargo deny`. This protects the current
 baseline from additional silent suppressions and causes the job to fail
 when the temporary exceptions expire. It does not remove existing risks,
 and maintainers with write access can intentionally propose changes to the
@@ -38,16 +38,15 @@ checker itself; code review and protected CI still matter.
 
 This repository previously had no `.pre-commit-config.yaml`. It now
 includes an opt-in local guard. Configure your development machine with
-a **verified Python 3.15.1** environment, then:
+a **verified Python 3.15.2** environment, then:
 
 ```bash
-python3.15 --version
-python3.15 -m pip install pre-commit
-python3.15 -m pre_commit install
-python3.15 -m pre_commit install --hook-type pre-push
-python3.15 -m pre_commit run security-exception-guard --all-files
+uv run --no-sync python --version
+uv run --with pre-commit pre-commit install
+uv run --with pre-commit pre-commit install --hook-type pre-push
+uv run --with pre-commit pre-commit run security-exception-guard --all-files
 cargo install cargo-deny --locked
-python3.15 -m pre_commit run cargo-deny-advisories --hook-stage pre-push --all-files
+uv run --with pre-commit pre-commit run cargo-deny-advisories --hook-stage pre-push --all-files
 ```
 
 The fast pre-commit check enforces exception policy; the optional pre-push
@@ -87,10 +86,9 @@ security ignores** and no applicable open Dependabot alerts. Each
 dependency change needs exact-head security, tests, licence,
 90% coverage, MSRV and compatibility evidence.
 
-Python 3.15.1 qualification of **every** active Python CI runtime is
-a separate shared-workflow change owned by the sole integration
-coordinator; adding a qualified Python security-policy step does not
-qualify the old 3.12 jobs.
+Qualification of every active Python CI runtime includes the separately
+maintained reusable workflows. The Security Audit job and the local guard use
+the repository's Python 3.15.2 pin.
 
 ### Evidence: 13 retired nonmatching entries
 

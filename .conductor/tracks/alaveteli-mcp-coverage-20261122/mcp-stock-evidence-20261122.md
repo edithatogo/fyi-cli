@@ -1,5 +1,9 @@
 # Stock Alaveteli MCP handler evidence — 2026-11-22
 
+This is the earlier handler checkpoint. The subsequent
+[SDK and pinned-application evidence](mcp-stock-sdk-upstream-evidence-20261122.md)
+supersedes its statement that those two paths had not yet run.
+
 Source checkpoint: `841ec7a1c032d87982e55e79e447f4c4988969cb`, based on
 `708868328b695863d6fb1d108215e6dee057ab8a`. Reference controller revision:
 `3966415f0b2a9f445fa3bb25c06eaeb75ded6609`. The synthetic fixture
