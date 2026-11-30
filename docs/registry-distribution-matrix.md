@@ -50,7 +50,8 @@ platform evidence remain required. `v0.1.2` tag/release lookups returned 404.
 The `fyi-cli-v<crate-version>` tag builds and attests standalone Rust CLI
 archives for GitHub Releases. The release manifest binds each asset to the
 crate version and exact source commit. The archive consumer verifies the
-Linux asset's checksum and build provenance before pinning it.
+Linux asset's checksum and build provenance before pinning it. The regular
+`v*` release remains the target of GitHub's latest-release links.
 
 For packages, **blocked** means recorded prerequisites remain; **assets-ready**
 requires a qualified immutable release and completed native evidence;
