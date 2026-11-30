@@ -58,7 +58,7 @@ jobs:
           chmod 0500 "$RUNNER_TEMP/opengrep-qodana/opengrep"
           test "$("$RUNNER_TEMP/opengrep-qodana/opengrep" --version)" = '1.33.1'
       - name: Scan all applicable tracked source with the pinned Qodana profiles
-        uses: edithatogo/repository-standards/.github/actions/opengrep-qodana-profiles@63c3d0b76d975d00b5bf42a74ceca500311934dc
+        uses: edithatogo/repository-standards/.github/actions/opengrep-qodana-profiles@4057d1a05f862b62abba308c4eced9e0018ac180
         with:
           engine_path: ${{ runner.temp }}/opengrep-qodana/opengrep
           engine_version: '1.33.1'
