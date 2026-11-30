@@ -1,0 +1,67 @@
+name: Qodana OpenGrep supplement
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qodana-opengrep-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  qodana:
+    name: Qodana tracked-source profiles
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SEMGREP_SEND_METRICS: 'off'
+      OPENGREP_SEND_METRICS: 'off'
+      SEMGREP_ENABLE_VERSION_CHECK: '0'
+      OPENGREP_ENABLE_VERSION_CHECK: '0'
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+      - name: Create and verify the repository-local interpreter
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e .venv || { echo "Refusing an existing Python environment" >&2; exit 1; }
+          python -m venv --without-pip .venv
+          .venv/bin/python scripts/verify_python315_runtime.py
+          printf '%s\n' "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Acquire the digest-pinned standalone OpenGrep CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/opengrep-qodana"
+          curl --fail --silent --show-error --location --proto '=https' \
+            --proto-redir '=https' --tlsv1.2 --retry 2 --max-time 120 \
+            --max-filesize 67108864 \
+            'https://github.com/opengrep/opengrep/releases/download/v1.33.1/opengrep_manylinux_x86' \
+            --output "$RUNNER_TEMP/opengrep-qodana/opengrep"
+          printf '%s  %s\n' \
+            '46e8133cc490f9f50518061590ce2f6be5a08afaeda034471c0ceda4b3899808' \
+            "$RUNNER_TEMP/opengrep-qodana/opengrep" | sha256sum --check --status
+          chmod 0500 "$RUNNER_TEMP/opengrep-qodana/opengrep"
+          test "$("$RUNNER_TEMP/opengrep-qodana/opengrep" --version)" = '1.33.1'
+      - name: Scan all applicable tracked source with the pinned Qodana profiles
+        uses: edithatogo/repository-standards/.github/actions/opengrep-qodana-profiles@4057d1a05f862b62abba308c4eced9e0018ac180
+        with:
+          engine_path: ${{ runner.temp }}/opengrep-qodana/opengrep
+          engine_version: '1.33.1'
+          engine_sha256: 46e8133cc490f9f50518061590ce2f6be5a08afaeda034471c0ceda4b3899808
+          source_path: .
+          profiles: auto
