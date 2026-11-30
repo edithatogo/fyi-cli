@@ -14,6 +14,7 @@ use anyhow::{anyhow, ensure, Context, Result};
 use reqwest::{header, StatusCode, Url};
 use serde_json::json;
 use std::future::Future;
+use std::num::NonZeroU64;
 use std::time::Duration;
 
 /// The supported public source-resource routes.
@@ -114,6 +115,7 @@ fn resource_url(base: &Url, path: &str, kind: SourceResourceKind) -> Result<Url>
 /// A guarded, redirect-free client for an explicitly selected public resource.
 pub struct SourceResourceEvidenceClient {
     client: SyncClient,
+    max_response_bytes: Option<NonZeroU64>,
 }
 
 impl SourceResourceEvidenceClient {
@@ -122,7 +124,14 @@ impl SourceResourceEvidenceClient {
         let http = super::request_evidence::capture_http(&identity)?;
         Ok(Self {
             client: SyncClient::with_http_client_and_identity(base_url, http, identity)?,
+            max_response_bytes: None,
         })
+    }
+
+    /// Lower the per-resource cap to the budget available to the caller.
+    pub fn with_max_response_bytes(mut self, limit: NonZeroU64) -> Self {
+        self.max_response_bytes = Some(limit);
+        self
     }
 
     /// Install the explicitly selected in-process transport for offline fixtures.
@@ -182,6 +191,9 @@ impl SourceResourceEvidenceClient {
         preflight_sync_pull_evidence(paths, None)?;
         preflight_source_archive(archive, &[paths.raw, paths.result, paths.receipt])?;
         let started = crate::time_util::now_rfc3339_millis_z();
+        let max_response_bytes = self
+            .max_response_bytes
+            .map_or(kind.max_bytes(), |limit| kind.max_bytes().min(limit.get()));
         let response = self
             .client
             .send_guarded_with_limits_using(
@@ -189,7 +201,7 @@ impl SourceResourceEvidenceClient {
                     .http
                     .get(url.clone())
                     .header(header::ACCEPT_ENCODING, "identity"),
-                Some(kind.max_bytes()),
+                Some(max_response_bytes),
                 false,
                 "source_resource_evidence",
                 execute,
@@ -227,7 +239,7 @@ impl SourceResourceEvidenceClient {
             "schema": "urn:fyi-cli:acquisition-receipt", "schema_version": "1.0.0",
             "command": "fetch-source-resource", "adapter": {"id": "alaveteli-source-resource", "version": env!("CARGO_PKG_VERSION")},
             "source": {"url": safe_url.as_str()},
-            "request_bounds": {"kind": kind.name(), "max_response_bytes": kind.max_bytes(), "redirects": 0, "retries": 0},
+            "request_bounds": {"kind": kind.name(), "max_response_bytes": max_response_bytes, "redirects": 0, "retries": 0},
             "started_at": started, "completed_at": crate::time_util::now_rfc3339_millis_z(),
             "status": if success { "succeeded" } else { "failed" },
             "responses": [{"url": safe_url.as_str(), "status": status.as_u16(), "bytes": raw.len(), "sha256": sha256_hex(&raw), "attempts": 1, "retry_delays_seconds": []}],
@@ -342,6 +354,42 @@ mod tests {
             .unwrap();
             crate::source_archive::verify_source_archive(&receipt, &wacz, &link).unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn public_response_limit_applies_before_any_evidence_is_published() {
+        let root = tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
+        let paths = SyncPullEvidencePaths {
+            raw: &root.path().join("raw"),
+            result: &root.path().join("result"),
+            receipt: &root.path().join("receipt"),
+        };
+        let archive = SourceArchivePaths {
+            wacz: &root.path().join("capture.wacz"),
+            link: &root.path().join("link"),
+        };
+        let client = SourceResourceEvidenceClient::new("https://source.example.test")
+            .unwrap()
+            .with_max_response_bytes(std::num::NonZeroU64::new(3).unwrap());
+        let attempt = |body: &'static str| {
+            client.fetch_using(
+                "/request/fictional",
+                SourceResourceKind::RequestPage,
+                &paths,
+                &archive,
+                move |request| async move {
+                    let response = http::Response::builder().body(reqwest::Body::from(body))?;
+                    Ok((response.into(), request.url().clone()))
+                },
+            )
+        };
+        assert!(attempt("four").await.is_err());
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+        attempt("fit").await.unwrap();
+        let receipt =
+            crate::receipt_wire::parse_receipt_bytes(&fs::read(paths.receipt).unwrap()).unwrap();
+        assert_eq!(receipt["request_bounds"]["max_response_bytes"], 3);
+        assert_eq!(fs::read(paths.raw).unwrap(), b"fit");
     }
 
     #[tokio::test]

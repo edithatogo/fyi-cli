@@ -47,6 +47,11 @@ their source's Cargo version `0.1.2`; API-observed hashes are not downloaded-byt
 or native-install verification. Release/version reconciliation, integrity and
 platform evidence remain required. `v0.1.2` tag/release lookups returned 404.
 
+The `fyi-cli-v<crate-version>` tag builds and attests standalone Rust CLI
+archives for GitHub Releases. The release manifest binds each asset to the
+crate version and exact source commit. The archive consumer verifies the
+Linux asset's checksum and build provenance before pinning it.
+
 For packages, **blocked** means recorded prerequisites remain; **assets-ready**
 requires a qualified immutable release and completed native evidence;
 **submitted** requires an actual submission URL; **live** additionally requires

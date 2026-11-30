@@ -278,6 +278,9 @@ pub enum Commands {
         wacz: String,
         #[arg(long)]
         archive_link: String,
+        /// Tighten the byte limit for this response.
+        #[arg(long)]
+        max_response_bytes: Option<std::num::NonZeroU64>,
         #[arg(long)]
         shared_rate_limit_db: Option<String>,
         #[arg(long, requires = "shared_rate_limit_db")]
@@ -1077,6 +1080,7 @@ fn run_cli(
             receipt,
             wacz,
             archive_link,
+            max_response_bytes,
             shared_rate_limit_db,
             rate_limit_name,
             minimum_interval_seconds,
@@ -1086,6 +1090,9 @@ fn run_cli(
                 let mut client = configure_resource(
                     fyi_core::sync::SourceResourceEvidenceClient::new(base_url)?,
                 );
+                if let Some(limit) = max_response_bytes {
+                    client = client.with_max_response_bytes(*limit);
+                }
                 let kind = match kind.as_str() {
                     "request-json" => fyi_core::sync::SourceResourceKind::RequestJson,
                     "request-page" => fyi_core::sync::SourceResourceKind::RequestPage,
