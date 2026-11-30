@@ -32,6 +32,9 @@ separators or traversal. The client requests identity encoding, does not decode
 response bodies, follow redirects, reuse cached responses or retry. JSON,
 page and feed bodies are limited to 16 MiB. Attachment bodies are limited to
 50 MiB. The filesystem SQLite limiter provides shared pacing.
+Pass `--max-response-bytes` with a positive integer to apply a lower cap for
+a single response. The receipt records the effective limit. An oversized body
+produces no evidence files.
 
 A complete response other than HTTP 200, including a redirect or unsolicited
 partial response, is retained as a failed receipt
