@@ -423,3 +423,16 @@ continuously. Archive #469 implements the offline bound queue receiving
 contract; fyi-cli remains responsible for actual source observations and
 transport receipts, not remote storage or controller mutation. Keep legacy
 compatibility and disabled cutover until exact independent parity.
+
+### Durable worker receiving increment
+
+[fyi-archive #470](https://github.com/edithatogo/fyi-archive/pull/470) now
+proposes binding the actual backfill worker to #465/#469 sealed-queue
+receiving and exact private raw package readback before lease credit. It
+continues using the qualified pinned legacy capture path; no new Rust
+transport or source reads. Removes the redundant direct curl probe in the
+candidate path. Native source-resource receipts, CDX/replay, event and
+archive importer parity remain the source-owner acceptance requirements.
+A failed storage stage is not authority to repeat source acquisition. The
+source budget, dedicated private retention scope, and existing monitor hold
+remain external gates; do not declare archive cutover.
