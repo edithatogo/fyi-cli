@@ -410,3 +410,16 @@ force or new capture implementation in FOI-O.
 
 The existing source-adapter track and archive cutover remain open. This
 is sequencing and consumer evidence, not a new Rust runtime qualification.
+
+### Source window versus compute schedule
+
+Keep existing bulk acquisition preference 20:00–05:59 Pacific/Auckland for
+NZ until source terms, approved scope and measured server conditions justify
+changing it. Shared rate limits, robots, Retry-After, origin restrictions
+and approved budgets still apply at any hour; native adapters must not
+bypass them. Offline queue verification, receipt replay, archive packaging,
+publication of already authorized bytes and consumer maintenance can run
+continuously. Archive #469 implements the offline bound queue receiving
+contract; fyi-cli remains responsible for actual source observations and
+transport receipts, not remote storage or controller mutation. Keep legacy
+compatibility and disabled cutover until exact independent parity.
