@@ -272,6 +272,11 @@ non-English localization.
 
 ## 📋 CLI Commands
 
+> Archive progress is established by source discovery/capture receipts and
+> durable consumer readback, not by a successful local `fyi diff`. The legacy
+> diff command compares stored records only; it does not contact FYI or discover
+> new requests. See the [source boundary programme](.conductor/tracks/source-adapter-boundary-20260812/plan.md).
+
 ### Archive Discovery
 
 The archive commands are read-only and do not require an API key.
