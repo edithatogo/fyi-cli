@@ -355,3 +355,84 @@ See `docs/rust-alaveteli-receipt-acquisition.md`. Retain prior merged PR evidenc
 Canonical ordered roadmap: [docs/implementation-execution-order-20261114.md](../../../docs/implementation-execution-order-20261114.md). This is the next implementation track, **not** a new parallel track. Begin by verifying the latest-head checks and merge/prune status for PR #430. Then deliver #310 and #312 in incremental, reproducibly verified feature PRs; reuse the existing #311/#313/#314 evidence only where it proves current Rust behaviour. Keep source-network inventory, cross-runtime receipt schema/canonicalization, immutable publication, raw entity/attachment/WARC linkage, fail-closed redirect and SSRF controls, pacing, bounded replay, independent-process fault tests, and Linux/macOS/Windows acceptance evidence in scope. Produce a command-to-contract-to-consumer ledger with exact SHA and CI evidence.
 
 Do not set `archive_cutover_allowed=true` or remove Python network transports as part of this track; release-pinned `fyi-archive` shadow parity and rollback belong to the subsequent cutover milestone. Reconcile Conductor and issues against evidence, not unchecked checklist claims.
+
+
+## NZ archive recovery priority — 2026-12-04
+
+Refs #309, #310, #312, #313, #314; downstream
+[archive #378](https://github.com/edithatogo/fyi-archive/issues/378),
+[archive #465](https://github.com/edithatogo/fyi-archive/pull/465),
+[archive #467](https://github.com/edithatogo/fyi-archive/pull/467),
+[archive #468](https://github.com/edithatogo/fyi-archive/pull/468) and
+[FOI-O #225](https://github.com/edithatogo/foi-o/pull/225).
+
+The archive daily sync restores HF files then calls legacy `fyi diff`.
+`src/fyi_system/archive_diff.py` compares two local sets; `since` is
+metadata, not a live source scan. Do not reinterpret an empty diff or
+successful mirror verification as source freshness. Existing 33,217
+metadata rows do not establish raw restoration. Monthly publication on
+1 October and 1 November rejected partial replacements (205 and 200 rows);
+1 December failed on missing merge artifacts. No more ID-horizon brute
+force or new capture implementation in FOI-O.
+
+- [ ] Inventory the actual release-pinned source commands consumed by
+  fyi-archive: legacy Python distribution remains at its existing qualified
+  pin; Rust source boundary uses verified release binaries/exact build pins.
+  Retain offline fixture and version-specific CLI behavior tests. No
+  unverified command-name parity or silent runtime substitution.
+- [ ] Resume the existing historical CDX checkpoint only after an exact
+  renewed source allowance, preserving page hashes, resume key, completed
+  pagination and observed response/byte/retry evidence. Reuse qualified
+  native CDX/replay paths where exact compatibility is demonstrated;
+  otherwise retain the existing checkpoint reader.
+- [ ] Implement/qualify source discovery for a bounded overlapping time
+  window, with cursor based on actual successfully observed coverage,
+  stable canonical request IDs, explicit gaps, 429/503 handling and shared
+  pacing; compare against the source index and retained baseline without
+  classifying missing observations as deletions. The existing Python
+  discover adapter can remain the qualified compatibility path while
+  Rust parity is completed; do not extend its implementation.
+- [ ] Reuse the merged Rust source-resource receipt/byte/WACZ and event
+  exporter plus archive offline importer (#519/#448); qualify JSON, HTML,
+  attachment census, raw response and checkpoint equivalence using the
+  same retained inputs before live shadow. Preserve legacy identity
+  migration and private locator evidence; no new event-ID churn.
+- [ ] Consumer-owned durable package and readback must precede acquisition
+  queue credit; record source, implementation and consumer revisions,
+  bytes/hashes, population partition, rights disposition and unresolved
+  coverage. A local receipt or successful workflow is not a durable
+  archive receipt. Only fyi-archive owns storage/publication; FOI-O owns
+  semantic/empirical verification, foi-process owns process consumption.
+- [ ] Qualify restart, retry, expiry, partial page, missing attachment,
+  no-op and source-scope failure fixtures, then existing exact hosted
+  shadow gates. No new live reads, external upload, source permission,
+  cutover or model-use authorization in this change.
+
+The existing source-adapter track and archive cutover remain open. This
+is sequencing and consumer evidence, not a new Rust runtime qualification.
+
+### Source window versus compute schedule
+
+Keep existing bulk acquisition preference 20:00–05:59 Pacific/Auckland for
+NZ until source terms, approved scope and measured server conditions justify
+changing it. Shared rate limits, robots, Retry-After, origin restrictions
+and approved budgets still apply at any hour; native adapters must not
+bypass them. Offline queue verification, receipt replay, archive packaging,
+publication of already authorized bytes and consumer maintenance can run
+continuously. Archive #469 implements the offline bound queue receiving
+contract; fyi-cli remains responsible for actual source observations and
+transport receipts, not remote storage or controller mutation. Keep legacy
+compatibility and disabled cutover until exact independent parity.
+
+### Durable worker receiving increment
+
+[fyi-archive #470](https://github.com/edithatogo/fyi-archive/pull/470) now
+proposes binding the actual backfill worker to #465/#469 sealed-queue
+receiving and exact private raw package readback before lease credit. It
+continues using the qualified pinned legacy capture path; no new Rust
+transport or source reads. Removes the redundant direct curl probe in the
+candidate path. Native source-resource receipts, CDX/replay, event and
+archive importer parity remain the source-owner acceptance requirements.
+A failed storage stage is not authority to repeat source acquisition. The
+source budget, dedicated private retention scope, and existing monitor hold
+remain external gates; do not declare archive cutover.
