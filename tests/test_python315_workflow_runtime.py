@@ -47,6 +47,7 @@ def test_all_active_python_workflows_verify_repo_local_runtime() -> None:
         "container-verification.yml",
         "distribution-freshness.yml",
         "project-sync.yml",
+        "release.yml",
     ),
 )
 def test_direct_venv_workflows_select_the_verified_runtime(name: str) -> None:
