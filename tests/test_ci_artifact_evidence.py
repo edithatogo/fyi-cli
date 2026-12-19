@@ -83,13 +83,13 @@ def test_audit_and_coverage_evidence_preserve_gate_commands_and_versions() -> No
     audit = step("audit", "Run security audit")["run"]
     for advisory in (
         "RUSTSEC-2026-0387",
-        "RUSTSEC-2026-0459",
         "RUSTSEC-2026-0370",
         "RUSTSEC-2026-0371",
         "RUSTSEC-2026-0372",
         "RUSTSEC-2026-0542",
     ):
         assert f"--ignore {advisory}" in audit
+    assert "--ignore RUSTSEC-2026-0459" not in audit
     assert "cargo deny check" in step("audit", "Run cargo-deny")["run"]
     # Both pinned binaries must be installed without a source-build fallback.
     install = step("audit", "Install audit tools (verified binaries)")

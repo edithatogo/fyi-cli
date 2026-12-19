@@ -18,7 +18,7 @@ import tomllib
 # Reduce this set as exceptions are remediated; never extend it.
 GRANDFATHERED = frozenset({
     "RUSTSEC-2024-0436", "RUSTSEC-2023-0071",
-    "RUSTSEC-2026-0387", "RUSTSEC-2026-0459",
+    "RUSTSEC-2026-0387",
     "RUSTSEC-2026-0370", "RUSTSEC-2026-0371",
     "RUSTSEC-2026-0372", "RUSTSEC-2026-0542",
 })
