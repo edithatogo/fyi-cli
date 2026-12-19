@@ -14,7 +14,7 @@ import yaml
 
 GUARD = Path(__file__).resolve().parents[1] / "scripts" / "verify_security_exceptions.py"
 
-LEGACY = "RUSTSEC-2026-0459"
+LEGACY = "RUSTSEC-2023-0071"
 NEW = "RUSTSEC-2026-9999"
 
 
@@ -166,7 +166,7 @@ RETIRED_NONMATCHING = frozenset({
     "RUSTSEC-2024-0384", "RUSTSEC-2024-0388", "RUSTSEC-2025-0009",
     "RUSTSEC-2025-0010", "RUSTSEC-2025-0134", "RUSTSEC-2026-0098",
     "RUSTSEC-2026-0099", "RUSTSEC-2026-0104", "RUSTSEC-2026-0174",
-    "RUSTSEC-2026-0190",
+    "RUSTSEC-2026-0190", "RUSTSEC-2026-0459",
 })
 
 
@@ -209,11 +209,11 @@ def test_cargo_audit_toml_must_not_shadow_existing_exception_policy(tmp_path: Pa
     root = fixture(tmp_path, denied=[LEGACY], cli=[LEGACY], expires="2026-12-14")
     (root / ".cargo").mkdir()
     (root / ".cargo/audit.toml").write_text(
-        '[advisories]\nignore = ["RUSTSEC-2026-0459"]\n'
+        f'[advisories]\nignore = ["{LEGACY}"]\n'
     )
     result = run_guard(root, date(2026, 11, 14))
     assert result.returncode != 0
-    assert "RUSTSEC-2026-0459" in result.stdout + result.stderr
+    assert LEGACY in result.stdout + result.stderr
 
 
 def test_checked_in_audit_toml_does_not_suppress_independently() -> None:
