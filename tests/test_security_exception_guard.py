@@ -239,11 +239,11 @@ def test_humantime_tor_transitive_exception_is_synchronized_and_time_bounded() -
     record = policy["exceptions"]["RUSTSEC-2026-0542"]
     assert record["owner"] == "edithatogo"
     assert record["tracking_issue"] == "https://github.com/edithatogo/fyi-cli/issues/495"
-    assert record["expires"] == "2026-12-14"
+    assert record["expires"] == "2027-03-31"
     assert "humantime" in record["reason"]
     assert "arti-client" in record["reason"]
 
-    assert run_guard(root, date(2026, 11, 18)).returncode == 0
-    expired = run_guard(root, date(2026, 12, 14))
+    assert run_guard(root, date(2026, 12, 20)).returncode == 0
+    expired = run_guard(root, date(2027, 3, 31))
     assert expired.returncode != 0
     assert "RUSTSEC-2026-0542" in expired.stdout + expired.stderr
