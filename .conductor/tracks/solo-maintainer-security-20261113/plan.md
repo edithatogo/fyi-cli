@@ -29,3 +29,14 @@
 - [x] Run the one-command validation; confirm it passes and the receipt is committed. (11/11 PASS, live mode.)
 - [x] Update track metadata status to `completed`.
 - [ ] Close issue #281 after the PR merges.
+
+## Bounded follow-up: requested Qodana snapshot (30 November 2026)
+
+This separate maintenance leaf retains the original completed security-context
+checkpoint and its issue history. It does not reopen the original settings work.
+
+- [~] Incorporate the pinned Qodana profiles with exact tracked-source coverage;
+  record [execution, findings and integration gates](qodana-20261130.md).
+- [ ] Verify ordinary hooks, workflow contracts and exact-head hosted checks.
+- [ ] Triage the newly observed advisory matches before integration; no finding
+  is accepted as a new exception and no completed security claim is inferred.

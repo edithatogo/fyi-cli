@@ -1,55 +1,49 @@
 {
   "schema_version": 1,
   "allow_new_exceptions": false,
-  "policy": "Eight time-bounded RustSec suppressions remain (seven historical exceptions plus RUSTSEC-2026-0542 for transitive humantime 2.4.0 via arti-client 0.48.0); thirteen stale entries were retired after a logged no-matching-crate audit at master 9050a664. Unauthorised new suppressions are forbidden.",
+  "policy": "Seven unresolved time-bounded RustSec exceptions were explicitly renewed by the maintainer on 2026-12-20 through 2027-03-31 pending upstream arti-client and keyring migrations (tracking issues #325 and #495). RUSTSEC-2026-0459 was retired after the native Arti/SQLx update resolved libsqlite3-sys 0.40.0 and an unsuppressed audit confirmed the patched version. Thirteen older stale entries were retired at master 9050a664. Unauthorised new suppressions are forbidden.",
   "exceptions": {
     "RUSTSEC-2024-0436": {
       "owner": "edithatogo",
       "tracking_issue": "https://github.com/edithatogo/fyi-cli/issues/325",
       "reason": "Existing Tor-related or legacy advisory pending per-advisory dependency reachability and patch qualification",
-      "expires": "2026-12-14"
+      "expires": "2027-03-31"
     },
     "RUSTSEC-2023-0071": {
       "owner": "edithatogo",
       "tracking_issue": "https://github.com/edithatogo/fyi-cli/issues/325",
       "reason": "Existing Tor-related or legacy advisory pending per-advisory dependency reachability and patch qualification",
-      "expires": "2026-12-14"
+      "expires": "2027-03-31"
     },
     "RUSTSEC-2026-0387": {
       "owner": "edithatogo",
       "tracking_issue": "https://github.com/edithatogo/fyi-cli/issues/325",
       "reason": "crypto-bigint timing fix blocked by elliptic-curve and p256 transitive version constraints",
-      "expires": "2026-12-14"
-    },
-    "RUSTSEC-2026-0459": {
-      "owner": "edithatogo",
-      "tracking_issue": "https://github.com/edithatogo/fyi-cli/issues/325",
-      "reason": "SQLite bundled-library patch blocked by sqlx/rusqlite native-link compatibility; assess untrusted WAL input",
-      "expires": "2026-12-14"
+      "expires": "2027-03-31"
     },
     "RUSTSEC-2026-0370": {
       "owner": "edithatogo",
       "tracking_issue": "https://github.com/edithatogo/fyi-cli/issues/325",
       "reason": "unmaintained zvariant/zbus chain pending upstream keyring migration",
-      "expires": "2026-12-14"
+      "expires": "2027-03-31"
     },
     "RUSTSEC-2026-0371": {
       "owner": "edithatogo",
       "tracking_issue": "https://github.com/edithatogo/fyi-cli/issues/325",
       "reason": "unmaintained zvariant/zbus chain pending upstream keyring migration",
-      "expires": "2026-12-14"
+      "expires": "2027-03-31"
     },
     "RUSTSEC-2026-0372": {
       "owner": "edithatogo",
       "tracking_issue": "https://github.com/edithatogo/fyi-cli/issues/325",
       "reason": "unmaintained zvariant/zbus chain pending upstream keyring migration",
-      "expires": "2026-12-14"
+      "expires": "2027-03-31"
     },
     "RUSTSEC-2026-0542": {
       "owner": "edithatogo",
       "tracking_issue": "https://github.com/edithatogo/fyi-cli/issues/495",
-      "reason": "transitive unmaintained humantime 2.4.0 via arti-client 0.48.0 latest release while workspace chrono dependency is completely removed",
-      "expires": "2026-12-14"
+      "reason": "transitive unmaintained humantime 2.4.0 remains required by arti-client 0.49.0 / tor-* 0.49.0; expiry renewed by maintainer on 2026-12-20 to 2027-03-31 pending upstream fix",
+      "expires": "2027-03-31"
     }
   }
 }
