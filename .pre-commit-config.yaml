@@ -18,6 +18,13 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-push]
+      - id: dashboard-eslint
+        name: Lint dashboard with its locked ESLint configuration
+        # Install the existing dashboard lock first: npm --prefix dashboard ci
+        entry: npm --prefix dashboard run lint
+        language: system
+        files: ^dashboard/
+        pass_filenames: false
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1
     hooks:
