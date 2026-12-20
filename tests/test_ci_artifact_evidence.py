@@ -34,11 +34,7 @@ def test_evidence_is_initialized_before_tool_setup_and_retained_on_failure(
     directory: str,
 ) -> None:
     steps = jobs()[job]["steps"]
-    harden, checkout, provenance = steps[:3]
-    assert harden["uses"].startswith("step-security/harden-runner@")
-    assert harden["with"]["egress-policy"] == "audit"
-    assert not harden.get("continue-on-error", False)
-    assert "if" not in harden
+    checkout, provenance = steps[:2]
     assert checkout["uses"].startswith("actions/checkout@")
     assert not checkout.get("continue-on-error", False)
     assert "if" not in checkout
