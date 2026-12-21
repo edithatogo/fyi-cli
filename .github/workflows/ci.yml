@@ -45,7 +45,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: "3.15.2"
+          python-version: "3.15.3"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
@@ -121,7 +121,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: "3.15.2"
+          python-version: "3.15.3"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
@@ -280,7 +280,7 @@ jobs:
       - name: Set up qualified Python for security policy verification
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: "3.15.2"
+          python-version: "3.15.3"
 
       - name: Reject new or expired RustSec suppressions
         run: python scripts/verify_security_exceptions.py --require-python 3.15.2
@@ -289,7 +289,7 @@ jobs:
       # tools on every ephemeral runner. Versions match the previous
       # cargo-install results (verified in the 2026-11-14 audit logs).
       - name: Install audit tools (verified binaries)
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: |
             cargo-audit@0.23.0
@@ -443,7 +443,7 @@ jobs:
       - name: Install Rust harness toolchain
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
         with:
-          toolchain: "1.100.0"
+          toolchain: "1.100.1"
           components: rustfmt,clippy
 
       - name: Cargo cache
@@ -462,7 +462,7 @@ jobs:
       - name: Install Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: "3.15.2"
+          python-version: "3.15.3"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
