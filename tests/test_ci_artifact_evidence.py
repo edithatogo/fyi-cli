@@ -89,7 +89,7 @@ def test_audit_and_coverage_evidence_preserve_gate_commands_and_versions() -> No
     assert "cargo deny check" in step("audit", "Run cargo-deny")["run"]
     # Both pinned binaries must be installed without a source-build fallback.
     install = step("audit", "Install audit tools (verified binaries)")
-    assert install["uses"] == ("taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c")
+    assert install["uses"] == ("taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df")
     assert install["with"]["tool"].splitlines() == [
         "cargo-audit@0.23.0",
         "cargo-deny@0.22.3",
