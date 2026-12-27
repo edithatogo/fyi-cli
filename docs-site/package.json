@@ -18,6 +18,8 @@
     "picomatch": "file:./vendor/picomatch-4.0.8.tgz"
   },
   "overrides": {
-    "picomatch": "$picomatch"
+    "picomatch": "$picomatch",
+    "css-what": ">=8.1.0",
+    "domutils": ">=4.1.0"
   }
 }
