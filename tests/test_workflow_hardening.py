@@ -29,6 +29,7 @@ WRITE_PERMISSIONS = {
     ("docs-site.yml", "deploy"): {"pages", "id-token"},
     ("external-registry-monitor.yml", "monitor"): {"issues"},
     ("issue-maintenance.yml", "triage"): {"issues"},
+    ("local-agent-maintenance.yml", "maintain"): {"contents"},
     ("release-please.yml", "release-please"): {"contents", "pull-requests"},
     ("release.yml", "github-release"): {"contents", "id-token", "attestations"},
 }
@@ -116,6 +117,36 @@ def test_checkout_does_not_leave_credentials_for_repository_code(path: Path) -> 
         for step in job.get("steps", []):
             if step.get("uses", "").startswith("actions/checkout@"):
                 assert step.get("with", {}).get("persist-credentials") is False
+
+
+def test_maintenance_writes_require_a_public_owner_dispatch_and_explicit_opt_in() -> None:
+    definition = workflow(WORKFLOWS / "local-agent-maintenance.yml")
+    events = definition[True]  # PyYAML reads the unquoted "on" key as True.
+    assert set(events) == {"workflow_dispatch"}
+    inputs = events["workflow_dispatch"]["inputs"]
+    assert inputs["dry_run"]["default"] is True
+    assert inputs["allow_write_branch"]["default"] is False
+    assert definition["permissions"] == {}
+    assert set(definition["jobs"]) == {"maintain"}
+    job = definition["jobs"]["maintain"]
+    assert job["if"].strip() == (
+        "github.event.repository.private == false && "
+        "github.repository_owner_id == '15080672' && "
+        "github.actor_id == github.repository_owner_id && "
+        "github.triggering_actor == github.repository_owner && "
+        "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
+    )
+    pin = "06cbb4d763719f0ef00ea22b519c9f496482b8de"
+    caller = "edithatogo/repository-standards/.github/workflows/local-agent-maintenance.yml"
+    assert job["uses"] == f"{caller}@{pin}"
+    assert "secrets" not in job
+    assert job["permissions"] == {"contents": "write", "issues": "read", "pull-requests": "read"}
+    options = job["with"]
+    assert options["standards_ref"] == pin
+    assert options["dry_run"] == "${{ inputs.dry_run != false }}"
+    assert options["allow_write_branch"] == "${{ inputs.allow_write_branch == true }}"
+    assert "allow_write_pr" not in options
+    assert options["precheck_command"].strip()
 
 
 def test_actionlint_fails_on_all_findings_without_repository_write_access() -> None:
