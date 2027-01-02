@@ -58,7 +58,7 @@ dev = [
   "keyrings.alt>=5.0.0",
   "hypothesis>=6.100.0",
   "ruff>=0.6.0",
-  "basedpyright>=1.13.0",
+  "ty>=1.5.0,<2",
   "pip-audit>=2.0.0",
   # Older pip-api releases import sre_constants, removed in CPython 3.15.
   "pip-api>=0.0.35",
@@ -195,35 +195,14 @@ max-branches = 15
 max-returns = 10
 max-statements = 60
 
-[tool.pyright]
-pythonVersion = "3.11"
-typeCheckingMode = "strict"
-include = ["src"]
-exclude = ["**/__pycache__", "build", "dist", ".eggs"]
-reportMissingTypeStubs = false
-reportAttributeAccessIssue = false
-reportIncompatibleMethodOverride = false
-reportMissingParameterType = false
-reportUnknownParameterType = false
-reportUnknownVariableType = false
-reportUnknownMemberType = false
-reportUnknownArgumentType = false
-reportPrivateUsage = false
-reportUntypedFunctionDecorator = false
-reportUnnecessaryIsInstance = false
-reportUnnecessaryCast = false
-reportUnusedFunction = true
-reportUnusedClass = true
-reportUnusedImport = true
-reportDuplicateImport = true
-reportConstantRedefinition = true
-reportOverlappingOverload = true
-reportUninitializedInstanceVariable = false
-reportInvalidTypeForm = false
-reportMissingModuleSource = false
+[dependency-groups]
+dev = [
+  "ruff>=0.17.0,<1",
+  "ty>=1.5.0,<2",
+]
 
-# BasedPyright specific (stricter checks)
-reportImplicitStringConcatenation = true
-reportInconsistentConstructor = true
-reportMissingSuperCall = true
-reportUnreachable = true
+[tool.ty.environment]
+python-version = "3.11"
+
+[tool.ty.src]
+include = ["src", "tests"]
