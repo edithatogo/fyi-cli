@@ -107,7 +107,7 @@ jobs:
             audit_status=$?
             uv run --python 3.15.2 ruff check src/fyi_system/acquisition_receipts.py src/fyi_system/internet_archive_cdx.py src/fyi_system/internet_archive_replay.py fuzzing >> python315-security.log 2>&1
             lint_status=$?
-            uv run --python 3.15.2 basedpyright src/fyi_system/acquisition_receipts.py src/fyi_system/internet_archive_cdx.py src/fyi_system/internet_archive_replay.py fuzzing/targets.py >> python315-security.log 2>&1
+            uv run --python 3.15.2 ty check src/fyi_system/acquisition_receipts.py src/fyi_system/internet_archive_cdx.py src/fyi_system/internet_archive_replay.py fuzzing/targets.py >> python315-security.log 2>&1
             typing_status=$?
             uv pip install --python .venv/bin/python atheris==3.1.0 >> python315-security.log 2>&1
             atheris_status=$?

@@ -98,7 +98,7 @@ jobs:
             tests/test_atheris_targets.py \
             tests/test_python_security_dependencies.py \
             tests/test_python_security_fuzzing_workflow.py
-          uv run basedpyright \
+          uv run ty check \
             src/fyi_system/acquisition_receipts.py \
             src/fyi_system/internet_archive_cdx.py \
             src/fyi_system/internet_archive_replay.py \

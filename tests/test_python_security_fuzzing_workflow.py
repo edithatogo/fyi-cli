@@ -37,7 +37,7 @@ def test_quality_gate_covers_acquisition_boundaries_and_strict_types() -> None:
         "tests/test_python_security_dependencies.py",
     ):
         assert path in workflow
-    assert "uv run basedpyright" in workflow
+    assert "uv run ty check" in workflow
     assert "uv run pip-audit" in workflow
     assert "requirements-fuzz-audit.txt" in workflow
     assert (
