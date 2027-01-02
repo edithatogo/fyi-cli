@@ -204,10 +204,13 @@ def _validate_request_bounds_numbers(bounds: dict[str, Any]) -> None:
                 continue
             visited.add(id(value))
             pending.extend(value.values() if isinstance(value, dict) else value)
-        elif isinstance(value, int) and not isinstance(value, bool):
-            if not -(1 << 63) <= value <= _U64_MAX:
-                message = "invalid acquisition receipt: request bound integer is out of range"
-                raise ValueError(message)
+        elif (
+            isinstance(value, int)
+            and not isinstance(value, bool)
+            and not -(1 << 63) <= value <= _U64_MAX
+        ):
+            message = "invalid acquisition receipt: request bound integer is out of range"
+            raise ValueError(message)
 
 
 def _validate_receipt_evidence(receipt: Mapping[str, Any]) -> None:
